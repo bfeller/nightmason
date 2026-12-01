@@ -1,11 +1,11 @@
 //! Sound: a tiny sfxr-style synth. Each sound effect is a few `Voice`s of parameters (content.rs
 //! `SOUNDS`), rendered live, so sounds cost a few dozen bytes each and no sample data.
 //!
-//! Output is 16-bit mono PCM piped to a player: `pw-cat` on the Cardputer (PipeWire owns the
-//! codec), `aplay` on a Knulli handheld. A mixer thread renders blocks paced by the wall clock,
-//! a little ahead of real time, so latency stays near LEAD plus the player's own buffer. If
-//! neither player is there, the game runs silent and never waits on audio. NM_AUDIO=off disables
-//! it; NM_AUDIO=<file> writes the raw PCM there.
+//! Output is 16-bit mono PCM. The Cardputer pipes it to `pw-cat` (or `aplay`). The
+//! Batocera/Knulli build queues it to SDL, which talks to ALSA itself. A mixer thread renders
+//! blocks paced by the wall clock, a little ahead of real time, so latency stays near LEAD plus
+//! the device's own buffer. If nothing can play, the game runs silent and never waits on audio.
+//! NM_AUDIO=off disables it; NM_AUDIO=<file> writes the raw PCM there.
 //!
 //! Music uses the same voices: a `Song` (generated into music.rs by tools/pack_music.py) is
 //! stepped through inside the mixer, sample-accurately, and each note starts its instrument's
@@ -294,14 +294,22 @@ enum Msg {
 /// Handle the game keeps; sounds are sent to the mixer thread.
 pub struct Audio {
     tx: Option<Sender<Msg>>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
+fn quiet() -> Audio {
+    Audio { tx: None, thread: None }
+}
+
+#[cfg(not(feature = "sdl"))]
 extern "C" {
     fn fcntl(fd: i32, cmd: i32, ...) -> i32;
 }
+#[cfg(not(feature = "sdl"))]
 const F_SETPIPE_SZ: i32 = 1031;
 
 /// `pw-cat` first on the Cardputer, `aplay` first on a handheld. Whichever exists gets the PCM.
+#[cfg(not(feature = "sdl"))]
 fn playback() -> Option<Box<dyn Write + Send>> {
     let rate = RATE.to_string();
     let pw = [
@@ -342,26 +350,39 @@ fn playback() -> Option<Box<dyn Write + Send>> {
     None
 }
 
+/// SDL on the port, a player process on the Cardputer.
+fn backend() -> Option<Box<dyn Write + Send>> {
+    #[cfg(feature = "sdl")]
+    {
+        crate::sdl::audio_writer()
+    }
+    #[cfg(not(feature = "sdl"))]
+    {
+        playback()
+    }
+}
+
 impl Audio {
     pub fn open() -> Audio {
         let target = std::env::var("NM_AUDIO").unwrap_or_default();
         let out: Box<dyn Write + Send> = match target.as_str() {
-            "off" | "0" => return Audio { tx: None },
-            "" => match playback() {
+            "off" | "0" => return quiet(),
+            "" => match backend() {
                 Some(out) => out,
-                None => return Audio { tx: None },
+                None => return quiet(),
             },
             path => match std::fs::File::create(path) {
                 Ok(f) => Box::new(f),
                 Err(e) => {
                     eprintln!("nightmason: NM_AUDIO {path}: {e}");
-                    return Audio { tx: None };
+                    return quiet();
                 }
             },
         };
         let (tx, rx) = channel();
-        let spawned = std::thread::Builder::new().name("audio".into()).spawn(move || run(rx, out));
-        Audio { tx: spawned.ok().map(|_| tx) }
+        let thread = std::thread::Builder::new().name("audio".into()).spawn(move || run(rx, out)).ok();
+        let tx = thread.is_some().then_some(tx);
+        Audio { tx, thread }
     }
 
     pub fn play(&mut self, s: Sfx, gain: f32) {
@@ -384,6 +405,22 @@ impl Audio {
                 self.tx = None; // the output went away
             }
         }
+    }
+}
+
+impl Drop for Audio {
+    fn drop(&mut self) {
+        // Drop the sender first so the mixer thread notices and returns.
+        self.tx.take();
+        let thread = self.thread.take();
+        // The port has to finish SDL calls before the window is destroyed. The Cardputer
+        // player is a child process and can outlive the mixer thread.
+        #[cfg(feature = "sdl")]
+        if let Some(t) = thread {
+            let _ = t.join();
+        }
+        #[cfg(not(feature = "sdl"))]
+        drop(thread);
     }
 }
 

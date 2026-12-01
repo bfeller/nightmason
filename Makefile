@@ -1,7 +1,7 @@
 # Nightmason build.
 #   make            host build (runs headless with NM_FB=<file>; see README)
 #   make cross      static aarch64 binary for the Cardputer Zero
-#   make knulli     that binary, plus the Ports launch script, staged in dist/knulli/
+#   make knulli     SDL2 port for Batocera/Knulli (x86_64 and aarch64) in dist/knulli/
 #   make deploy     install into the APPLaunch launcher on the device (DEVICE=cardputer)
 #   make music      regenerate src/music.rs from tools/music_designs.json (the music designer)
 #   make sprites    repack assets/sprites.bin + src/sprites.rs from assets/src (sheets not in git; see README)
@@ -16,13 +16,18 @@ all:
 cross:
 	cargo build --release --target $(TARGET)
 	@ls -l $(BIN)
-knulli: cross
+knulli:
+	docker build -t nightmason-aarch64-sdl -f packaging/aarch64.Dockerfile packaging
+	cargo build --release --features sdl --target x86_64-unknown-linux-gnu
+	CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$(CURDIR)/packaging/aarch64-link" \
+	  cargo build --release --features sdl --target aarch64-unknown-linux-gnu
 	rm -rf dist/knulli
 	mkdir -p dist/knulli/nightmason dist/knulli/images
-	cp $(BIN) dist/knulli/nightmason/nightmason
+	cp target/x86_64-unknown-linux-gnu/release/nightmason dist/knulli/nightmason/nightmason.x86_64
+	cp target/aarch64-unknown-linux-gnu/release/nightmason dist/knulli/nightmason/nightmason.aarch64
 	cp packaging/knulli/Nightmason.sh dist/knulli/Nightmason.sh
 	cp assets/icon_100.png dist/knulli/images/Nightmason.png
-	chmod +x dist/knulli/Nightmason.sh dist/knulli/nightmason/nightmason
+	chmod +x dist/knulli/Nightmason.sh dist/knulli/nightmason/nightmason.x86_64 dist/knulli/nightmason/nightmason.aarch64 packaging/knulli/Nightmason.sh
 	@echo "copy the contents of dist/knulli into the handheld's roms/ports/"
 sprites:
 	python3 tools/draw_catapult.py

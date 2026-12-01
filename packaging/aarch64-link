@@ -1,0 +1,22 @@
+#!/bin/bash
+# rustc link step for aarch64-unknown-linux-gnu. The container has the cross gcc
+# and an aarch64 libSDL2; the objects live on the host and are mounted at the same path.
+# rustc also passes its bundled lld, which is not visible inside the container.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+args=()
+for a in "$@"; do
+  case "$a" in
+    -fuse-ld=* | -B*gcc-ld) continue ;;
+    *) args+=("$a") ;;
+  esac
+done
+RUSTUP="${RUSTUP_HOME:-$HOME/.rustup}"
+args+=("-Wl,--allow-shlib-undefined")
+exec docker run --rm \
+  -v "$ROOT:$ROOT" \
+  -v /tmp:/tmp \
+  -v "$RUSTUP:$RUSTUP" \
+  -w "$ROOT" \
+  --user "$(id -u):$(id -g)" \
+  nightmason-aarch64-sdl \
+  aarch64-linux-gnu-gcc "${args[@]}"

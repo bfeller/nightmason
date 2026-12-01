@@ -1,13 +1,11 @@
 //! Evdev reader (no deps). Tracks held keys and keys pressed this frame.
 //!
-//! The Cardputer is a keyboard on a fixed device node. A Knulli handheld (or `NM_HANDHELD=1`)
-//! has a gamepad instead, so every `/dev/input/event*` is read and its buttons are translated
-//! into the keys the game already understands. The device is not grabbed: Knulli's hotkey
-//! daemon still sees Function and Select.
-//!
-//! Face buttons follow Knulli's labels (A is east, B is south), not Xbox's. `NM_SWAP_AB=1`
-//! swaps punch and build for a pad whose bottom button should confirm.
+//! The Cardputer is a keyboard on a fixed device node. The Batocera/Knulli build
+//! (`--features sdl`) does not read evdev: it polls the SDL game controller, and the d-pad
+//! is the only move control. `NM_SWAP_AB=1` swaps punch and build.
+#![cfg_attr(feature = "sdl", allow(dead_code))]
 use std::fs::{File, OpenOptions};
+#[cfg(not(feature = "sdl"))]
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -114,11 +112,26 @@ pub struct Input {
     /// Gamepad buttons and sticks, reference-counted so a stick and the d-pad can share an arrow.
     pad: [u8; 256],
     swap_ab: bool,
+    #[cfg(feature = "sdl")]
+    pads: crate::sdl::Pads,
 }
 
 impl Input {
     pub fn open() -> Input {
         let swap_ab = std::env::var("NM_SWAP_AB").as_deref() == Ok("1");
+        #[cfg(feature = "sdl")]
+        {
+            return Input {
+                devs: Vec::new(),
+                down: [false; 256],
+                hit: [false; 256],
+                pad: [0; 256],
+                swap_ab,
+                pads: crate::sdl::Pads::open(),
+            };
+        }
+        #[cfg(not(feature = "sdl"))]
+        {
         let scan = std::env::var("NM_INPUT").is_err() && handheld();
         let devs = if let Ok(path) = std::env::var("NM_INPUT") {
             Dev::open(&path).into_iter().collect()
@@ -134,9 +147,37 @@ impl Input {
             CARDPUTER.iter().find_map(|p| Dev::open(p)).into_iter().collect()
         };
         Input { devs, down: [false; 256], hit: [false; 256], pad: [0; 256], swap_ab }
+        }
     }
 
     pub fn poll(&mut self) {
+        #[cfg(feature = "sdl")]
+        {
+            self.poll_sdl();
+            return;
+        }
+        #[cfg(not(feature = "sdl"))]
+        self.poll_evdev();
+    }
+
+    #[cfg(feature = "sdl")]
+    fn poll_sdl(&mut self) {
+        use std::sync::atomic::Ordering;
+        if self.pads.poll() {
+            crate::STOP.store(true, Ordering::Relaxed);
+        }
+        let (buttons, left2, right2) = self.pads.state();
+        let now = sdl_pad_down(&buttons, left2, right2, self.swap_ab);
+        for k in 0..256 {
+            if now[k] && self.pad[k] == 0 {
+                self.hit[k] = true;
+            }
+            self.pad[k] = u8::from(now[k]);
+        }
+    }
+
+    #[cfg(not(feature = "sdl"))]
+    fn poll_evdev(&mut self) {
         let mut evs = Vec::new();
         for (di, dev) in self.devs.iter_mut().enumerate() {
             let mut buf = [0u8; EV_SIZE * 16];
@@ -250,7 +291,15 @@ impl Input {
 
     #[cfg(test)]
     fn blank() -> Input {
-        Input { devs: Vec::new(), down: [false; 256], hit: [false; 256], pad: [0; 256], swap_ab: false }
+        Input {
+            devs: Vec::new(),
+            down: [false; 256],
+            hit: [false; 256],
+            pad: [0; 256],
+            swap_ab: false,
+            #[cfg(feature = "sdl")]
+            pads: crate::sdl::Pads::empty(),
+        }
     }
 
     /// One evdev key event, including gamepad buttons (tests).
@@ -362,6 +411,47 @@ fn ioctl(fd: i32, req: u64, arg: *mut u8) -> i32 {
     unsafe { ioctl(fd, req, arg) }
 }
 
+/// SDL game-controller buttons, by position (`SDL_GAMECONTROLLER_USE_BUTTON_LABELS` is 0).
+/// 0 bottom, 1 right, 2 left, 3 top, 4 select, 6 start, 9/10 shoulders, 11-14 d-pad.
+/// Select is never a game key. While it is held, start is ignored so Select+Start stays
+/// the firmware's quit hotkey. Sticks are not consulted.
+pub(crate) fn sdl_pad_down(buttons: &[bool], left2: bool, right2: bool, swap_ab: bool) -> [bool; 256] {
+    let mut face = [false; 16];
+    for (i, on) in buttons.iter().take(16).enumerate() {
+        face[i] = *on;
+    }
+    if swap_ab {
+        face.swap(0, 1);
+    }
+    let select = face[4];
+    let mut down = [false; 256];
+    let map = [
+        (0usize, 28u16), // bottom, punch
+        (1, 48),         // right, build
+        (2, 15),         // left, build menu
+        (3, 33),         // top, cycle tier
+        (6, 1),          // start, pause
+        (9, 104),        // L1
+        (10, 109),       // R1
+        (11, 103),       // d-pad up
+        (12, 108),
+        (13, 105),
+        (14, 106),
+    ];
+    for (i, key) in map {
+        if face[i] && !(select && i == 6) {
+            down[key as usize] = true;
+        }
+    }
+    if left2 {
+        down[104] = true;
+    }
+    if right2 {
+        down[109] = true;
+    }
+    down
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -411,5 +501,38 @@ mod tests {
         assert_eq!(Axis { min: -1, max: 1, flat: 0, val: 0, ok: true }.dir(), 0);
         assert_eq!(Axis { min: -1, max: 1, flat: 0, val: 1, ok: true }.dir(), 1);
         assert_eq!(Axis::dead().dir(), 0);
+    }
+
+    #[test]
+    fn sdl_bottom_punches_right_builds_and_select_start_is_left_alone() {
+        let mut b = [false; 16];
+        b[0] = true;
+        let d = sdl_pad_down(&b, false, false, false);
+        assert!(d[28] && !d[48]);
+        b[0] = false;
+        b[1] = true;
+        let d = sdl_pad_down(&b, false, false, false);
+        assert!(d[48] && !d[28]);
+        let d = sdl_pad_down(&b, false, false, true);
+        assert!(d[28] && !d[48], "NM_SWAP_AB swaps punch and build");
+        b = [false; 16];
+        b[6] = true;
+        assert!(sdl_pad_down(&b, false, false, false)[1]);
+        b[4] = true;
+        let d = sdl_pad_down(&b, false, false, false);
+        assert!(!d[1] && !d[15], "select+start is not pause and not the menu");
+        b = [false; 16];
+        b[11] = true;
+        b[13] = true;
+        let d = sdl_pad_down(&b, false, false, false);
+        assert!(d[103] && d[105]);
+        b = [false; 16];
+        b[2] = true;
+        assert!(sdl_pad_down(&b, false, false, false)[15]);
+        b[2] = false;
+        b[3] = true;
+        assert!(sdl_pad_down(&b, false, false, false)[33]);
+        assert!(sdl_pad_down(&[false; 16], true, false, false)[104]);
+        assert!(sdl_pad_down(&[false; 16], false, true, false)[109]);
     }
 }

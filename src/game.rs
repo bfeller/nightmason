@@ -1856,9 +1856,9 @@ impl Game {
             cv.text_centered(y, &text, c, 1);
         }
         let hint = if m.confirm && m.sel == 1 {
-            if pad() { "A AGAIN TO DELETE".into() } else { "ENTER AGAIN TO DELETE".into() }
+            if pad() { "BOTTOM AGAIN TO DELETE".into() } else { "ENTER AGAIN TO DELETE".into() }
         } else if pad() {
-            "UP/DOWN PICK  A OK".into()
+            "UP/DOWN PICK  BOTTOM OK".into()
         } else {
             format!("{}/{} PICK  ENTER OK", self.settings.hint(Action::Up), self.settings.hint(Action::Down))
         };
@@ -1926,7 +1926,7 @@ impl Game {
             } else if p.sel < 2 + ACTIONS.len() {
                 "KEYBOARD REBINDS  START BACK".into()
             } else {
-                "A OK  START BACK".into()
+                "BOTTOM OK  START BACK".into()
             }
         } else if p.waiting {
             "PRESS THE NEW KEY  ESC CANCELS".into()
@@ -2094,8 +2094,8 @@ impl Game {
         }
         if self.tick < 300 && self.dead.is_none() && !self.menu && self.pause.is_none() {
             if pad() {
-                cv.text(2, H - 14, "A PUNCH  B BUILD", rgb(230, 230, 230), 1);
-                cv.text(2, H - 7, "Y MENU  L/R ITEM  X TIER", rgb(230, 230, 230), 1);
+                cv.text(2, H - 14, "BOTTOM PUNCH  RIGHT BUILD", rgb(230, 230, 230), 1);
+                cv.text(2, H - 7, "LEFT MENU  L/R ITEM  TOP TIER", rgb(230, 230, 230), 1);
             } else {
                 let (punch, build) = (self.settings.hint(Action::Punch), self.settings.hint(Action::Build));
                 cv.text(2, H - 14, &format!("{punch} PUNCH  {build} BUILD"), rgb(230, 230, 230), 1);
@@ -2122,7 +2122,7 @@ impl Game {
             cv.text_centered(36, &format!("SURVIVED {} NIGHT{}", n, if n == 1 { "" } else { "S" }), rgb(220, 220, 220), 1);
             cv.text_centered(44, &format!("ZOMBIES PUNCHED OUT: {}", self.kills), rgb(220, 220, 220), 1);
             if t > 45 {
-                cv.text_centered(60, if pad() { "A TO RESPAWN" } else { "ENTER TO RESPAWN" }, rgb(255, 230, 120), 1);
+                cv.text_centered(60, if pad() { "BOTTOM TO RESPAWN" } else { "ENTER TO RESPAWN" }, rgb(255, 230, 120), 1);
             }
         }
     }
@@ -2201,7 +2201,7 @@ impl Game {
         cv.fill(0, 0, W, H, rgb(20, 18, 30));
         cv.text(4, 3, "TOOLBENCH", rgb(255, 220, 90), 1);
         let make = if pad() {
-            "B MAKE  Y CLOSE".to_string()
+            "RIGHT MAKE  LEFT CLOSE".to_string()
         } else {
             format!("{} MAKE  TAB CLOSE", self.settings.hint(Action::Build))
         };

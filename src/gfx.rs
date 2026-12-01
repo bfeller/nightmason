@@ -1,5 +1,6 @@
 //! 160x85 RGB565 canvas. `present` is the Cardputer's fixed 2x image (320x170). `blit` integer-scales
 //! it into any 16- or 32-bit framebuffer, centered, with an optional rotation for portrait panels.
+#![cfg_attr(feature = "sdl", allow(dead_code))]
 pub const W: i32 = 160;
 pub const H: i32 = 85;
 pub const FB_W: usize = 320;

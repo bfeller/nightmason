@@ -5,8 +5,8 @@ for wood, build cobblestone walls, doors and catapult towers, and survive the ni
 
 Written in Rust with no dependencies: one ~620 KB static binary that draws straight to `/dev/fb0` and
 reads the keyboard from evdev. It uses about 0.5 MB of RAM and 6-10% CPU at a locked 30 fps.
-`make knulli` packages that same binary for a [Knulli](https://knulli.org/) handheld: the pad
-stands in for the keyboard, and the picture is scaled up to the device's screen.
+`make knulli` packages a different pair of builds for Batocera and Knulli: they link the system's
+libSDL2, and `Nightmason.sh` picks the aarch64 or x86_64 one.
 
 ## Controls
 
@@ -174,46 +174,43 @@ to `~/.local/share/nightmason/` (override with `NM_SAVE=<dir>`; `NM_SAVE=` disab
 ```sh
 make cross     # static aarch64-musl binary for the Cardputer (Rust's bundled lld, no extra toolchain)
 make deploy    # install into the APPLaunch launcher on the device (DEVICE=cardputer)
-make knulli    # that binary plus a Ports launch script, staged in dist/knulli/
+make knulli    # SDL2 port: x86_64 and aarch64 binaries plus Nightmason.sh, in dist/knulli/
 make           # host build for headless testing
 make sprites   # repack the art (needs the source sheets, see Art below)
 ```
 
-Needs `rustup target add aarch64-unknown-linux-musl` for `make cross` and `make knulli`.
+Needs `rustup target add aarch64-unknown-linux-musl` for `make cross`. `make knulli` also needs
+`aarch64-unknown-linux-gnu`, Docker, and libSDL2 on the machine that builds the x86_64 binary.
 
 ## Knulli
 
-Current Knulli devices are aarch64. Copy the contents of `dist/knulli/` into the handheld's
-`roms/ports/` share (so you end up with `Nightmason.sh`, `nightmason/nightmason` and
-`images/Nightmason.png` directly inside `roms/ports/`). Then Start → Game Settings → Update
-Gamelists, and launch Nightmason from Ports. The world is saved to
-`/userdata/saves/ports/nightmason`, which stays put if you replace the port files.
+The port is for two machines from one launcher. The handheld is an Anbernic RG35XX+ / RG35XX 2024
+running Knulli (Allwinner H700, aarch64, 640×480). The desk test is Batocera x86_64 in VirtualBox,
+same screen and the same kind of pad. Copy the contents of `dist/knulli/` into `roms/ports/`
+(so `Nightmason.sh`, `nightmason/nightmason.aarch64`, `nightmason/nightmason.x86_64` and
+`images/Nightmason.png` sit directly inside `roms/ports/`). Update the gamelist and launch
+Nightmason from Ports. Batocera runs `bash Nightmason.sh`, the script `exec`s the matching
+binary, and the menu returns when that process exits.
 
-The game draws to `/dev/fb0`. It asks the panel its size and pixel format, integer-scales the
-160×85 picture to the largest size that fits, and centers it. A portrait framebuffer is rotated
-90° so the game stays landscape. Sound goes out through `aplay` (or `pw-cat` if that's all the
-system has). No PortMaster runtime and no extra libraries: the binary is static.
+The world is saved to `/userdata/saves/ports/nightmason`. The picture is one SDL2 fullscreen
+window, 640×480, with the 160×85 playfield integer-scaled and centered on black. Sound goes
+through SDL. The binary links the system's `libSDL2`; it does not open `/dev/fb0`.
 
 | Button | Action |
 | --- | --- |
-| D-pad, left stick | Move (tap to turn without stepping) |
-| A | Punch, and confirm in menus |
-| B | Build the selected item. Also confirms in menus |
-| Y or Select | Build menu; press again to close |
-| X | Cycle the selected item's tier |
+| D-pad | Move (tap to turn without stepping). No stick |
+| Bottom face button | Punch, and confirm in menus |
+| Right face button | Build the selected item. Also confirms in menus |
+| Left face button | Build menu; press again to close |
+| Top face button | Cycle the selected item's tier |
 | L / R | Previous / next build item. In the build menu, previous / next category |
 | Start | Pause. Hold to save and quit |
 
-A is the east face button and B the south one, which is how Knulli labels an Anbernic-style pad.
-If punch and build feel swapped, uncomment `NM_SWAP_AB=1` in `Nightmason.sh`. If the picture
-comes up sideways, set `NM_ROTATE` there to `0`, `90`, `180` or `270`. `NM_SCALE` forces the
-integer pixel size, and `NM_FB` picks a different framebuffer device (`/dev/fb1` on the odd panel
-that isn't `fb0`).
+Select+Start is left for the firmware's quit hotkey. A SIGTERM (that hotkey) saves and exits.
+If punch and build feel swapped, uncomment `NM_SWAP_AB=1` in `Nightmason.sh`.
 
-The on-screen hints switch to these buttons while `NM_HANDHELD=1`. Rebinding in Settings is for
-a USB keyboard: the pad is translated into the default keys, and the fixed ones (Enter, Tab, Esc,
-the arrows) can't be taken. Function stays a system hotkey, so Knulli's own shortcuts still work.
-Hold Start quits and saves; a system hotkey that kills the game does too.
+The on-screen hints use these positions while `NM_HANDHELD=1`, which the script sets. Rebinding
+in Settings is for a USB keyboard. The fixed keys (Enter, Tab, Esc, the arrows) can't be taken.
 
 ## Layout
 
@@ -236,14 +233,15 @@ Hold Start quits and saves; a system hotkey that kills the game does too.
   Turrets fire arcing projectiles.
 - `src/gfx.rs`: a 160x85 canvas (20x10 tiles of 8x8), palette sprites, a 3x5 font, and banded
   lantern lighting. `present` scales it 2x to the Cardputer's 320x170 panel; `blit` integer-scales
-  it into whatever framebuffer a handheld actually has.
-- `src/fb.rs`: opens `/dev/fb0` (or `NM_FB`), or falls back to that 320x170 dump when the target
-  isn't a framebuffer (host tests).
-- `src/input.rs`: raw evdev reader. On a handheld it also reads the gamepad and turns the buttons
-  into the game's keys.
+  it into a framebuffer. The Knulli port scales that same canvas into a 640×480 SDL window.
+- `src/fb.rs`: the Cardputer and host-test output. Opens `/dev/fb0` (or `NM_FB`), or falls back to
+  the 320x170 dump when the target isn't a framebuffer.
+- `src/sdl.rs`: the Batocera/Knulli window, game controller and audio device. Built with `--features sdl`.
+- `src/input.rs`: raw evdev reader on the Cardputer. The SDL build polls the game controller instead
+  and turns the d-pad and face buttons into the game's keys.
 - `src/audio.rs`: a small sfxr-style synth (square/saw/triangle/sine/noise voices with pitch
-  slides, envelopes and filters) mixed on its own thread and piped as 24 kHz mono to `pw-cat`
-  (or `aplay` on a handheld).
+  slides, envelopes and filters) mixed on its own thread. The Cardputer pipes 24 kHz mono to `pw-cat`
+  (or `aplay`). The Knulli port queues the same stream to SDL.
   Sounds are parameter lists in `content.rs` (`sfx`), a few dozen bytes each, with no sample
   data. Tiles name the sound they make when hit, and turrets the sounds of firing and landing.
   The mixer also steps through songs (`src/music.rs`, generated by `make music`), starting each
@@ -256,8 +254,8 @@ Hold Start quits and saves; a system hotkey that kills the game does too.
 Environment hooks: `NM_FB` (write frames to a file instead of `/dev/fb0`), `NM_INPUT` (evdev
 source), `NM_SAVE` (save dir), `NM_SEED` (new worlds only), `NM_TICK` (start time, e.g. 3300 = night 1), `NM_INV` (e.g. `20,10,5,2` = stone,wood,iron,silver), `NM_FRAMES` (exit after
 N frames), `NM_AUDIO` (`off`, or a file to write the raw 24 kHz s16 mono output to; drive.py
-defaults it to `off`). `NM_HANDHELD`, `NM_ROTATE`, `NM_SCALE` and `NM_SWAP_AB` are the handheld
-hooks described under Knulli. `tools/drive.py` feeds scripted key presses through a FIFO and saves screenshots;
+defaults it to `off`). `NM_HANDHELD` and `NM_SWAP_AB` are the handheld hooks described under Knulli.
+`tools/drive.py` feeds scripted key presses through a FIFO and saves screenshots;
 `tools/fbshot.py` turns a framebuffer dump into a PNG. drive.py saves to `<workdir>/save`, so
 running it again with the same workdir continues that world. The game starts on the title
 screen, so scripts usually begin with `tap enter`. `cargo test` checks chunk and floor paging, turret line of sight, torch spawn blocking,

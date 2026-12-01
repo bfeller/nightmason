@@ -7,6 +7,10 @@ license = "MIT"
 
 [dependencies]
 
+[features]
+# Batocera/Knulli port: dynamic libSDL2, one 640x480 window, SDL game controller.
+sdl = []
+
 [profile.release]
 opt-level = "z"
 lto = true

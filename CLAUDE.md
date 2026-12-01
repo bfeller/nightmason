@@ -5,11 +5,11 @@ Sibling of ~/projects/lookout and ~/projects/beamhound, but pure Rust with no cr
 
 - Never compile on the device (it has about 350 MB RAM). `make cross` builds static aarch64-musl
   with rust-lld; `make deploy` installs into /usr/share/APPLaunch and restarts APPLaunch.
-- Knulli: `make knulli` stages `dist/knulli/` (that same binary, `Nightmason.sh`, icon) to copy
-  into the handheld's `roms/ports/`. The pad is read from evdev and turned into the existing
-  keys, the 160x85 canvas is integer-scaled onto `/dev/fb0` (portrait panels rotate 90°;
-  `NM_ROTATE` overrides), and sound goes out through `aplay`. Saves land in
-  `/userdata/saves/ports/nightmason`.
+- Knulli: `make knulli` stages `dist/knulli/` for `roms/ports/`. `Nightmason.sh` execs
+  `nightmason.aarch64` or `nightmason.x86_64` from `uname -m`. Both link the system's libSDL2,
+  open one 640×480 fullscreen window, read the SDL game controller (d-pad only; bottom punches,
+  right builds; Select+Start is left alone), and play through SDL. Saves land in
+  `/userdata/saves/ports/nightmason`. SIGTERM saves and exits.
 - Manual on-device run: `systemctl --user stop APPLaunch`, run the binary, `cat /dev/fb0` for a
   screenshot (tools/fbshot.py), then restart APPLaunch. With NM_FRAMES set, the last frame stays on
   screen.

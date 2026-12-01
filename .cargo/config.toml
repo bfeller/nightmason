@@ -2,3 +2,8 @@
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
 rustflags = ["-C", "target-cpu=cortex-a53", "-C", "target-feature=+crt-static"]
+
+# Knulli on the RG35XX. packaging/aarch64-link runs the cross gcc in Docker.
+[target.aarch64-unknown-linux-gnu]
+linker = "packaging/aarch64-link"
+rustflags = ["-C", "target-cpu=cortex-a53"]
