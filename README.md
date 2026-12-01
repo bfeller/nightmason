@@ -54,7 +54,11 @@ saved in `settings.dat` next to the world and survive starting a new world.
 - **Swarms**: every 10th night is a swarm, with 3x the zombies plus 4. The HUD warns you the day
   before (`SWARM TOMORROW`) and the day of (`SWARM TONIGHT`). From danger tier 2, swarms also
   bring **brutes**: big, half-speed zombies with enough health that it takes two ballistae shooting
-  at nothing else to kill one before it reaches them. A brute's bite takes 2 hearts and it claws
+  at nothing else to kill one before it reaches them, of the kind you should have by that tier:
+  wooden at tier 2, iron at 3, silver at 4, gold at 5, cobalt at 6 and adamant at 7 (each metal's
+  ballista one tier after its ore turns up). Past tier 7 they gain another 20% health per tier
+  up to tier 10. That's 60 health at tier 2, about 100 at 3, 200 at 4, 340 at 5, 520 at 6,
+  830 at 7 and 1160 at 10. A brute's bite takes 2 hearts and it claws
   through walls more than twice as fast as a zombie. One brute at tiers 2-3, then one more
   every 2 tiers (up to 4).
 - **Torch** (1 wood, 1 stone): lights about 3 tiles around it at night, and no zombie rises
@@ -148,8 +152,7 @@ saved in `settings.dat` next to the world and survive starting a new world.
   From gold up, a tower's full price is 20 of its metal and 20 of the one before, plus the
   wooden tower's stone and wood; the "+" column is the upgrade price from the tier below.
 
-  Iron towers unlock with any iron tool, silver ones with any silver tool. Brute health is set by
-  the wooden ballista, so one iron ballista nearly stops a brute alone and a silver one stops about two.
+  Iron towers unlock with any iron tool, silver ones with any silver tool.
 - You have 5 hearts and regenerate during the day. If you die you respawn at your bed, or at the
   world spawn if you have none, with your inventory; everything you built stays.
 

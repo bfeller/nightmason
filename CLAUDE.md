@@ -37,8 +37,9 @@ Sibling of ~/projects/lookout and ~/projects/beamhound, but pure Rust with no cr
 - Rendering is row-ordered: ground, then for each row its tile objects followed by the creatures
   whose feet are in that row. Look::Big sprites (trees, catapult tower) overhang the rows above. Turrets: a `turret` spec on a TileDef plus runtime TurretState/Projectile in game.rs.
 - Every 10th night is a swarm (`SWARM_*` in game.rs). Swarms past tier 1 bring brutes, whose
-  health `brute_hp` derives from the BALLISTA turret spec (two ballistae barely kill one walking
-  in head-on). Changing ballista stats rescales brutes, and a test checks it against real shots.
+  health `brute_hp` derives from the turret spec of that tier's ballista (BRUTE_SIZED_BY: two of
+  them barely kill one walking in head-on), growing past the last. Changing ballista stats
+  rescales brutes, and a test checks every tier against real shots.
 - Controls: game.rs never hard-codes action keys; it reads `Game::keys` (settings.rs `Keys`, rebuilt
   from the player's bindings). Each action in `settings::ACTIONS` has rebindable default keys plus
   locked ones (arrows, Enter, Tab, Esc) that keep the menus reachable. Settings (volumes, binds)

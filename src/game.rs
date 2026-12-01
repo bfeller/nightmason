@@ -2,7 +2,7 @@
 //! What exists (tiles, resources, build items) lives in content.rs.
 use crate::audio::{self, Sfx, Song};
 use crate::content::{
-    sfx, affordable, BALLISTA, buildable, lines, tile, Look, Recipe, Res, Tile, TileDef, Tool, ToolDef, CATEGORIES, GRASS, RECIPES, RESOURCES, RES_COUNT,
+    sfx, affordable, ADAMANT_BALLISTA, BALLISTA, COBALT_BALLISTA, GOLD_BALLISTA, IRON_BALLISTA, SILVER_BALLISTA, buildable, lines, tile, Look, Recipe, Res, Tile, TileDef, Tool, ToolDef, CATEGORIES, GRASS, RECIPES, RESOURCES, RES_COUNT,
     TOOLS, TOOL_KINDS,
 };
 use crate::gfx::{rgb, Canvas, H, W};
@@ -32,12 +32,21 @@ const SWARM_EXTRA: u64 = 4;
 const SWARM_C: u16 = rgb(230, 70, 60);
 /// Brutes join swarms from danger tier BRUTE_TIER: one, and one more every BRUTE_TIER_STEP tiers
 /// beyond it, up to BRUTE_MAX. They walk at BRUTE_SPEED times a zombie's pace, and their health
-/// is what BRUTE_BALLISTAE ballistae deal to one walking straight at them (`brute_hp`).
+/// is what BRUTE_BALLISTAE ballistae deal to one walking straight at them (`brute_hp`), of the
+/// kind a player that far out should have by now (BRUTE_SIZED_BY).
 const BRUTE_TIER: u64 = 2;
 const BRUTE_TIER_STEP: u64 = 2;
 const BRUTE_MAX: u64 = 4;
 const BRUTE_SPEED: f32 = 0.5;
 const BRUTE_BALLISTAE: i32 = 2;
+/// The ballista brutes are sized against at danger tiers 2, 3, 4...: each metal's ballista one
+/// tier after its ore starts turning up (iron ore from tier 2, so iron ballistae from tier 3).
+/// Tier 1 uses the first entry; past the last, the last.
+const BRUTE_SIZED_BY: [Tile; 6] = [BALLISTA, IRON_BALLISTA, SILVER_BALLISTA, GOLD_BALLISTA, COBALT_BALLISTA, ADAMANT_BALLISTA];
+/// Past the last ballista's tier, brutes gain this many percent more health per tier, up to
+/// BRUTE_GROWTH_CAP (where zombies stop getting faster).
+const BRUTE_GROWTH: u64 = 20;
+const BRUTE_GROWTH_CAP: u64 = 10;
 /// Hearts a bite takes, and ticks between claws at a wall (a zombie's are 1 and ZOMBIE_CLAW).
 const BRUTE_BITE: i32 = 2;
 const BRUTE_CLAW: u16 = 20;
@@ -275,18 +284,26 @@ fn zombie_speed(x: f32, y: f32) -> f32 {
     0.30 + 0.02 * tier(x, y).min(10) as f32
 }
 
-/// A brute's health at danger tier `t`: the damage BRUTE_BALLISTAE ballistae land on it while
-/// it walks head-on from the edge of their range to touching them (when it starts clawing), if
-/// they shoot at nothing else. So that many ballistae barely kill it in time, and fewer don't.
+/// The ballista a brute at danger tier `t` is sized against (see BRUTE_SIZED_BY).
+fn brute_ballista(t: u64) -> Tile {
+    BRUTE_SIZED_BY[(t.saturating_sub(2) as usize).min(BRUTE_SIZED_BY.len() - 1)]
+}
+
+/// A brute's health at danger tier `t`: the damage BRUTE_BALLISTAE of that tier's ballistae land
+/// on it while it walks head-on from the edge of their range to touching them (when it starts
+/// clawing), if they shoot at nothing else. So that many barely kill it in time, and fewer don't.
+/// Beyond the best ballista's tier it keeps growing by BRUTE_GROWTH percent a tier.
 fn brute_hp(t: u64) -> i32 {
-    let spec = tile(BALLISTA).turret.as_ref().expect("the ballista is a turret");
+    let spec = tile(brute_ballista(t)).turret.as_ref().expect("brutes are sized by a turret");
     let speed = (0.30 + 0.02 * t.min(10) as f32) * BRUTE_SPEED;
     // From range to touching: the brute's box edge meets the ballista's tile edge.
     let approach_ticks = ((spec.range - 4.0 - HALF) / speed) as i32;
     // Fires the tick it comes in range, then every reload + 1 ticks (the cooldown counts down to
     // 0 and fires on the next tick); counts only shots that land in time.
     let shots = (approach_ticks - spec.flight as i32).max(0) / (spec.reload as i32 + 1) + 1;
-    BRUTE_BALLISTAE * shots * spec.damage
+    let last = BRUTE_SIZED_BY.len() as u64 + 1; // the tier the last ballista is expected at
+    let growth = 100 + BRUTE_GROWTH * t.min(BRUTE_GROWTH_CAP).saturating_sub(last);
+    (BRUTE_BALLISTAE * shots * spec.damage) * growth as i32 / 100
 }
 
 /// How many brutes a swarm brings at danger tier `t`.
@@ -2579,34 +2596,38 @@ mod tests {
         assert_eq!(brutes(&night_at(10, false, tier_px(4.0))), 2, "more further out");
     }
 
-    /// A brute walks straight at ballistae on `tiles` along y = `y` from just inside the range
-    /// of the nearest; returns its health when it touches them (or when it dies).
-    fn brute_vs_ballistae(tiles: &[(i32, i32)], y: f32) -> (i32, i32) {
+    /// A brute walks straight at ballistae of kind `kind` on `tiles` (relative to a spot out in
+    /// danger tier `t`) along y = `y`, from just inside the range of the nearest; returns its
+    /// starting health and its health when it touches them (or when it dies).
+    fn brute_vs_ballistae(kind: Tile, t: u64, tiles: &[(i32, i32)], y: f32) -> (i32, i32) {
+        let ox = (t as i32 - 1) * crate::world::TIER_TILES as i32 + 15; // tiles ox-12..ox+16 stay in tier t
         let mut g = Game::new(7, None);
         g.tick = SPAWN_START + 100; // dark: no daylight burning
         g.inv = [999; RES_COUNT];
-        for tx in -12..=16 {
+        for tx in ox - 12..=ox + 16 {
             for ty in -4..=5 {
                 g.world.set(tx, ty, GRASS);
             }
         }
         for &(tx, ty) in tiles {
-            g.world.set(tx, ty, BALLISTA);
+            g.world.set(ox + tx, ty, kind);
         }
+        (g.x, g.y) = (ox as f32 * 8.0 - 80.0, y); // behind them, so the shots lead the right way
         g.maintain();
-        for t in &mut g.turrets {
-            t.cooldown = 0; // long built and idle, not just placed
+        for ts in &mut g.turrets {
+            ts.cooldown = 0; // long built and idle, not just placed
         }
-        (g.x, g.y) = (-80.0, y); // behind them, so the shots lead the right way
-        let range = tile(BALLISTA).turret.as_ref().unwrap().range;
+        let range = tile(kind).turret.as_ref().unwrap().range;
         let start = tiles.iter().map(|&(tx, ty)| {
-            let (cx, cy) = tile_center(tx, ty);
+            let (cx, cy) = tile_center(ox + tx, ty);
             cx + (range * range - (y - cy).powi(2)).sqrt()
         });
         let x = start.fold(f32::MIN, f32::max) - 0.01;
-        let hp = brute_hp(tier(x, y));
+        assert_eq!(tier(x, y), t);
+        let hp = brute_hp(t);
         g.zombies.push(Zombie::new(x, y, hp, true));
-        while g.zombies[0].hp > 0 && g.zombies[0].x - HALF > 8.0 {
+        let wall = (ox + 1) as f32 * 8.0; // the ballistae's east edge
+        while g.zombies[0].hp > 0 && g.zombies[0].x - HALF > wall {
             g.zombies[0].x -= g.zombies[0].speed();
             g.update_turrets();
             g.update_projectiles();
@@ -2615,18 +2636,20 @@ mod tests {
     }
 
     #[test]
-    fn brutes_take_two_ballistae_to_stop() {
-        let dmg = tile(BALLISTA).turret.as_ref().unwrap().damage;
-        // One ballista lands half its health before it arrives...
-        let (hp, left) = brute_vs_ballistae(&[(0, 0)], 4.0);
-        assert!(hp >= 40, "a brute soaks up plenty ({hp})");
-        assert_eq!(left, hp / 2, "one ballista does half");
-        // ...and two side by side only just kill it: one shot fewer each and it would get through.
-        let (hp, left) = brute_vs_ballistae(&[(0, 0), (0, 1)], 8.0);
-        assert!(left <= 0 && left > -2 * dmg, "two barely stop it ({left} of {hp} left)");
-        for t in 1..=10 {
-            assert!(brute_hp(t) >= 40, "tier {t}: {}", brute_hp(t));
+    fn brutes_take_two_of_the_tiers_ballistae_to_stop() {
+        for t in 2..=BRUTE_SIZED_BY.len() as u64 + 1 {
+            let kind = brute_ballista(t);
+            let (name, dmg) = (tile(kind).name, tile(kind).turret.as_ref().unwrap().damage);
+            // One ballista lands half its health before it arrives...
+            let (hp, left) = brute_vs_ballistae(kind, t, &[(0, 0)], 4.0);
+            assert_eq!(left, hp / 2, "tier {t}: one {name} does half of {hp}");
+            // ...and two side by side only just kill it: one shot fewer each and it gets through.
+            let (hp, left) = brute_vs_ballistae(kind, t, &[(0, 0), (0, 1)], 8.0);
+            assert!(left <= 0 && left > -2 * dmg, "tier {t}: two {name}s barely stop it ({left} of {hp} left)");
         }
+        assert_eq!(brute_ballista(1), BALLISTA);
+        assert_eq!(brute_ballista(3), IRON_BALLISTA);
+        assert_eq!(brute_ballista(12), ADAMANT_BALLISTA);
     }
 
     #[test]
@@ -2662,6 +2685,15 @@ mod tests {
             MAX_HP - g.hp
         };
         assert_eq!((bite(false), bite(true)), (1, BRUTE_BITE));
+    }
+
+    #[test]
+    fn brutes_get_tougher_every_tier_out_to_the_cap() {
+        for t in 2..BRUTE_GROWTH_CAP {
+            assert!(brute_hp(t + 1) > brute_hp(t), "tier {} ({}) vs {t} ({})", t + 1, brute_hp(t + 1), brute_hp(t));
+        }
+        assert_eq!(brute_hp(BRUTE_GROWTH_CAP + 5), brute_hp(BRUTE_GROWTH_CAP));
+        assert!(brute_hp(2) >= 40, "even the first brutes soak up plenty");
     }
 
     #[test]
