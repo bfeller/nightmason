@@ -2,7 +2,7 @@
 //! Untouched chunks are regenerated from the seed on demand; edited ones are written to the save
 //! (see save.rs) and read back when the player returns. Only chunks near the player stay resident,
 //! so memory stays bounded no matter how much of the world has been built on.
-use crate::content::{tile, Tile, GRASS, IRON_ORE, ROCK, SILVER_ORE, TREE};
+use crate::content::{tile, Tile, ADAMANT_ORE, COBALT_ORE, GOLD_ORE, GRASS, IRON_ORE, ROCK, SILVER_ORE, TREE};
 use crate::save::{Layer, Store, CHUNK_BYTES};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,7 +43,8 @@ pub fn tier_at(tx: f32, ty: f32) -> u64 {
 
 /// Two independent noise fields: rocky outcrops and forests. Out past tier 1 some rocks are iron
 /// ore, about 6% more of them each tier (up to ~40%); from tier 3 some are silver ore as well,
-/// about 4% more each tier (up to ~16%).
+/// about 4% more each tier (up to ~16%). Gold from tier 4 (3% more each tier, up to ~12%), cobalt
+/// from tier 5 (2%, up to ~9%) and adamant from tier 6 (1.5%, up to ~6%).
 pub fn generate(x: i32, y: i32, seed: u32) -> Tile {
     if x * x + y * y < 10 {
         return GRASS; // clear spawn
@@ -54,14 +55,28 @@ pub fn generate(x: i32, y: i32, seed: u32) -> Tile {
         let t = tier_at(x as f32, y as f32);
         let iron = ((t - 1) * 16).min(100) as u32;
         let silver = (t.saturating_sub(2) * 10).min(40) as u32;
+        // Deeper metals take their share from what would otherwise be plain rock, after iron and
+        // silver, so adding them left iron and silver where they were.
+        let deeper = [
+            (GOLD_ORE, (t.saturating_sub(3) * 8).min(32) as u32),
+            (COBALT_ORE, (t.saturating_sub(4) * 6).min(24) as u32),
+            (ADAMANT_ORE, (t.saturating_sub(5) * 4).min(16) as u32),
+        ];
         let roll = (h >> 16) & 255;
-        return if roll < iron {
-            IRON_ORE
-        } else if roll < iron + silver {
-            SILVER_ORE
-        } else {
-            ROCK
-        };
+        if roll < iron {
+            return IRON_ORE;
+        }
+        let mut edge = iron + silver;
+        if roll < edge {
+            return SILVER_ORE;
+        }
+        for (ore, share) in deeper {
+            edge += share;
+            if roll < edge {
+                return ore;
+            }
+        }
+        return ROCK;
     }
     let f = noise(x, y, seed ^ 0xA5A5_1234).saturating_sub(100);
     if (h >> 8) & 255 < (f * f) >> 7 { TREE } else { GRASS }
@@ -331,6 +346,27 @@ mod tests {
         };
         assert_eq!(count(0, 80), 0, "none in tiers 1 and 2");
         assert!(count(85, 115) > 0, "some in tier 3");
+    }
+
+    #[test]
+    fn deeper_metals_only_from_their_tiers() {
+        use crate::content::{ADAMANT_ORE, COBALT_ORE, GOLD_ORE};
+        // Rings in tile units: tier t spans (t-1)*40 .. t*40.
+        let count = |ore: Tile, r0: i32, r1: i32| {
+            let mut n = 0;
+            for y in -r1..=r1 {
+                for x in -r1..=r1 {
+                    let d2 = x * x + y * y;
+                    n += (d2 >= r0 * r0 && d2 < r1 * r1 && generate(x, y, 7) == ore) as u32;
+                }
+            }
+            n
+        };
+        for (ore, first) in [(GOLD_ORE, 4), (COBALT_ORE, 5), (ADAMANT_ORE, 6)] {
+            let start = (first - 1) * 40;
+            assert_eq!(count(ore, start - 40, start - 1), 0, "none in the tier before");
+            assert!(count(ore, start + 1, start + 40) > 0, "some from tier {first}");
+        }
     }
 
     #[test]

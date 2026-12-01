@@ -21,6 +21,9 @@ pub enum Res {
     Wood,
     Iron,
     Silver,
+    Gold,
+    Cobalt,
+    Adamant,
 }
 
 pub struct ResDef {
@@ -33,6 +36,9 @@ pub const RESOURCES: &[ResDef] = &[
     ResDef { name: "WOOD", icon: spr::WOOD },
     ResDef { name: "IRON", icon: spr::ORE0 },
     ResDef { name: "SILVER", icon: spr::SILVER_ORE0 },
+    ResDef { name: "GOLD", icon: spr::GOLD_ORE0 },
+    ResDef { name: "COBALT", icon: spr::COBALT_ORE0 },
+    ResDef { name: "ADAMANT", icon: spr::ADAMANT_ORE0 },
 ];
 pub const RES_COUNT: usize = RESOURCES.len();
 
@@ -58,6 +64,21 @@ pub const IRON_CATAPULT: Tile = 17;
 pub const IRON_BALLISTA: Tile = 18;
 pub const SILVER_CATAPULT: Tile = 19;
 pub const SILVER_BALLISTA: Tile = 20;
+pub const GOLD_ORE: Tile = 21;
+pub const GOLD_WALL: Tile = 22;
+pub const GOLD_DOOR: Tile = 23;
+pub const GOLD_CATAPULT: Tile = 24;
+pub const GOLD_BALLISTA: Tile = 25;
+pub const COBALT_ORE: Tile = 26;
+pub const COBALT_WALL: Tile = 27;
+pub const COBALT_DOOR: Tile = 28;
+pub const COBALT_CATAPULT: Tile = 29;
+pub const COBALT_BALLISTA: Tile = 30;
+pub const ADAMANT_ORE: Tile = 31;
+pub const ADAMANT_WALL: Tile = 32;
+pub const ADAMANT_DOOR: Tile = 33;
+pub const ADAMANT_CATAPULT: Tile = 34;
+pub const ADAMANT_BALLISTA: Tile = 35;
 
 pub enum Look {
     /// Nothing drawn over the grass.
@@ -268,6 +289,117 @@ pub const TILES: &[TileDef] = &[
         }),
         ..PLAIN
     },
+    TileDef {
+        name: "GOLD ORE", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::GOLD_ORE0, spr::GOLD_ORE1], true),
+        blocks_player: true, blocks_zombie: true, hp: 12, punches: 12, min_tier: 3,
+        drops: &[(Res::Gold, 1)], debris: rgb(245, 200, 90), ..PLAIN
+    },
+    TileDef {
+        name: "GOLD WALL", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::GOLD_WALL], false),
+        blocks_player: true, blocks_zombie: true, hp: 120, punches: 9, zombies_break: true,
+        drops: &[(Res::Stone, 1), (Res::Silver, 2), (Res::Gold, 2)], debris: rgb(245, 200, 90), ..PLAIN
+    },
+    TileDef {
+        name: "GOLD DOOR", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::GOLD_DOOR], false),
+        blocks_zombie: true, hp: 80, punches: 7, zombies_break: true,
+        drops: &[(Res::Wood, 1), (Res::Silver, 2), (Res::Gold, 2)], debris: rgb(245, 200, 90), ..PLAIN
+    },
+    TileDef {
+        name: "GOLD CATAPULT", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::GOLD_CATAPULT], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 100, punches: 9, zombies_break: true, drops: &[(Res::Stone, 2), (Res::Wood, 1), (Res::Silver, 8), (Res::Gold, 8)],
+        debris: rgb(245, 200, 90),
+        turret: Some(Turret {
+            arc: true, range: 80.0, reload: 28, ammo: (Res::Stone, 1), damage: 5, splash: 15.0, flight: 24,
+            fired: spr::GOLD_CATAPULT_FIRED, fire: sfx::CATAPULT_FIRE, land: sfx::BOULDER_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "GOLD BALLISTA", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::GOLD_BALLISTA], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 100, punches: 9, zombies_break: true, drops: &[(Res::Stone, 1), (Res::Wood, 2), (Res::Silver, 8), (Res::Gold, 8)],
+        debris: rgb(245, 200, 90),
+        turret: Some(Turret {
+            arc: false, range: 96.0, reload: 20, ammo: (Res::Wood, 1), damage: 8, splash: 5.0, flight: 9,
+            fired: spr::GOLD_BALLISTA_FIRED, fire: sfx::BALLISTA_FIRE, land: sfx::BOLT_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "COBALT ORE", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::COBALT_ORE0, spr::COBALT_ORE1], true),
+        blocks_player: true, blocks_zombie: true, hp: 15, punches: 15, min_tier: 4,
+        drops: &[(Res::Cobalt, 1)], debris: rgb(110, 140, 230), ..PLAIN
+    },
+    TileDef {
+        name: "COBALT WALL", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::COBALT_WALL], false),
+        blocks_player: true, blocks_zombie: true, hp: 180, punches: 10, zombies_break: true,
+        drops: &[(Res::Stone, 1), (Res::Gold, 2), (Res::Cobalt, 2)], debris: rgb(110, 140, 230), ..PLAIN
+    },
+    TileDef {
+        name: "COBALT DOOR", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::COBALT_DOOR], false),
+        blocks_zombie: true, hp: 120, punches: 8, zombies_break: true,
+        drops: &[(Res::Wood, 1), (Res::Gold, 2), (Res::Cobalt, 2)], debris: rgb(110, 140, 230), ..PLAIN
+    },
+    TileDef {
+        name: "COBALT CATAPULT", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::COBALT_CATAPULT], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 150, punches: 10, zombies_break: true, drops: &[(Res::Stone, 2), (Res::Wood, 1), (Res::Gold, 8), (Res::Cobalt, 8)],
+        debris: rgb(110, 140, 230),
+        turret: Some(Turret {
+            arc: true, range: 88.0, reload: 24, ammo: (Res::Stone, 1), damage: 6, splash: 17.0, flight: 24,
+            fired: spr::COBALT_CATAPULT_FIRED, fire: sfx::CATAPULT_FIRE, land: sfx::BOULDER_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "COBALT BALLISTA", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::COBALT_BALLISTA], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 150, punches: 10, zombies_break: true, drops: &[(Res::Stone, 1), (Res::Wood, 2), (Res::Gold, 8), (Res::Cobalt, 8)],
+        debris: rgb(110, 140, 230),
+        turret: Some(Turret {
+            arc: false, range: 104.0, reload: 17, ammo: (Res::Wood, 1), damage: 10, splash: 5.0, flight: 9,
+            fired: spr::COBALT_BALLISTA_FIRED, fire: sfx::BALLISTA_FIRE, land: sfx::BOLT_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "ADAMANT ORE", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::ADAMANT_ORE0, spr::ADAMANT_ORE1], true),
+        blocks_player: true, blocks_zombie: true, hp: 18, punches: 18, min_tier: 5,
+        drops: &[(Res::Adamant, 1)], debris: rgb(200, 100, 180), ..PLAIN
+    },
+    TileDef {
+        name: "ADAMANT WALL", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::ADAMANT_WALL], false),
+        blocks_player: true, blocks_zombie: true, hp: 250, punches: 12, zombies_break: true,
+        drops: &[(Res::Stone, 1), (Res::Cobalt, 2), (Res::Adamant, 2)], debris: rgb(200, 100, 180), ..PLAIN
+    },
+    TileDef {
+        name: "ADAMANT DOOR", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Small(&[spr::ADAMANT_DOOR], false),
+        blocks_zombie: true, hp: 170, punches: 10, zombies_break: true,
+        drops: &[(Res::Wood, 1), (Res::Cobalt, 2), (Res::Adamant, 2)], debris: rgb(200, 100, 180), ..PLAIN
+    },
+    TileDef {
+        name: "ADAMANT CATAPULT", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::ADAMANT_CATAPULT], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 220, punches: 12, zombies_break: true, drops: &[(Res::Stone, 2), (Res::Wood, 1), (Res::Cobalt, 8), (Res::Adamant, 8)],
+        debris: rgb(200, 100, 180),
+        turret: Some(Turret {
+            arc: true, range: 96.0, reload: 20, ammo: (Res::Stone, 1), damage: 8, splash: 19.0, flight: 24,
+            fired: spr::ADAMANT_CATAPULT_FIRED, fire: sfx::CATAPULT_FIRE, land: sfx::BOULDER_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "ADAMANT BALLISTA", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::ADAMANT_BALLISTA], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 220, punches: 12, zombies_break: true, drops: &[(Res::Stone, 1), (Res::Wood, 2), (Res::Cobalt, 8), (Res::Adamant, 8)],
+        debris: rgb(200, 100, 180),
+        turret: Some(Turret {
+            arc: false, range: 112.0, reload: 14, ammo: (Res::Wood, 1), damage: 13, splash: 5.0, flight: 9,
+            fired: spr::ADAMANT_BALLISTA_FIRED, fire: sfx::BALLISTA_FIRE, land: sfx::BOLT_LAND,
+        }),
+        ..PLAIN
+    },
 ];
 
 /// Lines of tools. You own at most one of each (your best), and it's used automatically on
@@ -327,7 +459,7 @@ pub const TOOLS: &[ToolDef] = &[
     ToolDef {
         kind: Tool::Pick, tier: 3, name: "SILVER PICKAXE", icon: spr::SILVER_PICKAXE, speed: 6, bonus: 3,
         cost: &[(Res::Silver, 30), (Res::Iron, 20)],
-        desc: "MINES 6X FASTER. +3 FROM ROCKS AND ORE",
+        desc: "MINES 6X FASTER, +3 DROPS. MINES GOLD",
     },
     ToolDef {
         kind: Tool::Axe, tier: 3, name: "SILVER AXE", icon: spr::SILVER_AXE, speed: 6, bonus: 3,
@@ -338,6 +470,51 @@ pub const TOOLS: &[ToolDef] = &[
         kind: Tool::Sword, tier: 3, name: "SILVER SWORD", icon: spr::SILVER_SWORD, speed: 5, bonus: 0,
         cost: &[(Res::Silver, 30), (Res::Iron, 20)],
         desc: "SILVER BITES THE DEAD. HITS FOR 5",
+    },
+    ToolDef {
+        kind: Tool::Pick, tier: 4, name: "GOLD PICKAXE", icon: spr::GOLD_PICKAXE, speed: 8, bonus: 4,
+        cost: &[(Res::Gold, 30), (Res::Silver, 20)],
+        desc: "MINES 8X FASTER, +4 DROPS. MINES COBALT",
+    },
+    ToolDef {
+        kind: Tool::Axe, tier: 4, name: "GOLD AXE", icon: spr::GOLD_AXE, speed: 8, bonus: 4,
+        cost: &[(Res::Gold, 30), (Res::Silver, 20)],
+        desc: "CHOPS 8X FASTER. +4 WOOD FROM TREES",
+    },
+    ToolDef {
+        kind: Tool::Sword, tier: 4, name: "GOLD SWORD", icon: spr::GOLD_SWORD, speed: 7, bonus: 0,
+        cost: &[(Res::Gold, 30), (Res::Silver, 20)],
+        desc: "HITS ZOMBIES FOR 7",
+    },
+    ToolDef {
+        kind: Tool::Pick, tier: 5, name: "COBALT PICKAXE", icon: spr::COBALT_PICKAXE, speed: 10, bonus: 5,
+        cost: &[(Res::Cobalt, 30), (Res::Gold, 20)],
+        desc: "10X FASTER, +5 DROPS. MINES ADAMANT",
+    },
+    ToolDef {
+        kind: Tool::Axe, tier: 5, name: "COBALT AXE", icon: spr::COBALT_AXE, speed: 10, bonus: 5,
+        cost: &[(Res::Cobalt, 30), (Res::Gold, 20)],
+        desc: "CHOPS 10X FASTER. +5 WOOD FROM TREES",
+    },
+    ToolDef {
+        kind: Tool::Sword, tier: 5, name: "COBALT SWORD", icon: spr::COBALT_SWORD, speed: 9, bonus: 0,
+        cost: &[(Res::Cobalt, 30), (Res::Gold, 20)],
+        desc: "HITS ZOMBIES FOR 9",
+    },
+    ToolDef {
+        kind: Tool::Pick, tier: 6, name: "ADAMANT PICKAXE", icon: spr::ADAMANT_PICKAXE, speed: 12, bonus: 6,
+        cost: &[(Res::Adamant, 30), (Res::Cobalt, 20)],
+        desc: "MINES 12X FASTER. +6 FROM ROCKS AND ORE",
+    },
+    ToolDef {
+        kind: Tool::Axe, tier: 6, name: "ADAMANT AXE", icon: spr::ADAMANT_AXE, speed: 12, bonus: 6,
+        cost: &[(Res::Adamant, 30), (Res::Cobalt, 20)],
+        desc: "CHOPS 12X FASTER. +6 WOOD FROM TREES",
+    },
+    ToolDef {
+        kind: Tool::Sword, tier: 6, name: "ADAMANT SWORD", icon: spr::ADAMANT_SWORD, speed: 12, bonus: 0,
+        cost: &[(Res::Adamant, 30), (Res::Cobalt, 20)],
+        desc: "HITS ZOMBIES FOR 12",
     },
 ];
 
@@ -443,7 +620,64 @@ pub const RECIPES: &[Recipe] = &[
     Recipe {
         cat: Cat::Towers, tile: SILVER_BALLISTA,
         cost: &[(Res::Silver, 20), (Res::Iron, 25), (Res::Stone, 2), (Res::Wood, 5)],
-        desc: "HITS 6, RAPID, LONGEST REACH. 6X TOUGH", tier: 3, upgrades: Some(IRON_BALLISTA), ..BASIC
+        desc: "HITS 6, RAPID, LONG REACH. 6X TOUGHER", tier: 3, upgrades: Some(IRON_BALLISTA), ..BASIC
+    },
+    // Gold tier.
+    Recipe {
+        cat: Cat::Defense, tile: GOLD_WALL, cost: &[(Res::Gold, 2), (Res::Silver, 2), (Res::Stone, 1)],
+        desc: "120 HITS. UPGRADE SILVER FOR 2 GOLD", tier: 4, upgrades: Some(SILVER_WALL), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Defense, tile: GOLD_DOOR, cost: &[(Res::Gold, 2), (Res::Silver, 2), (Res::Wood, 2)],
+        desc: "80 HITS. UPGRADE SILVER FOR 2 GOLD", tier: 4, upgrades: Some(SILVER_DOOR), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: GOLD_CATAPULT,
+        cost: &[(Res::Gold, 20), (Res::Silver, 20), (Res::Stone, 5), (Res::Wood, 3)],
+        desc: "HITS 5 IN A WIDE BLAST. 10 TILES", tier: 4, upgrades: Some(SILVER_CATAPULT), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: GOLD_BALLISTA,
+        cost: &[(Res::Gold, 20), (Res::Silver, 20), (Res::Stone, 2), (Res::Wood, 5)],
+        desc: "HITS 8. 12 TILES. FIRES EVERY 0.7S", tier: 4, upgrades: Some(SILVER_BALLISTA), ..BASIC
+    },
+    // Cobalt tier.
+    Recipe {
+        cat: Cat::Defense, tile: COBALT_WALL, cost: &[(Res::Cobalt, 2), (Res::Gold, 2), (Res::Stone, 1)],
+        desc: "180 HITS. UPGRADE GOLD FOR 2 COBALT", tier: 5, upgrades: Some(GOLD_WALL), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Defense, tile: COBALT_DOOR, cost: &[(Res::Cobalt, 2), (Res::Gold, 2), (Res::Wood, 2)],
+        desc: "120 HITS. UPGRADE GOLD FOR 2 COBALT", tier: 5, upgrades: Some(GOLD_DOOR), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: COBALT_CATAPULT,
+        cost: &[(Res::Cobalt, 20), (Res::Gold, 20), (Res::Stone, 5), (Res::Wood, 3)],
+        desc: "HITS 6 IN A WIDE BLAST. 11 TILES", tier: 5, upgrades: Some(GOLD_CATAPULT), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: COBALT_BALLISTA,
+        cost: &[(Res::Cobalt, 20), (Res::Gold, 20), (Res::Stone, 2), (Res::Wood, 5)],
+        desc: "HITS 10. 13 TILES. FIRES EVERY 0.6S", tier: 5, upgrades: Some(GOLD_BALLISTA), ..BASIC
+    },
+    // Adamant tier.
+    Recipe {
+        cat: Cat::Defense, tile: ADAMANT_WALL, cost: &[(Res::Adamant, 2), (Res::Cobalt, 2), (Res::Stone, 1)],
+        desc: "250 HITS. UPGRADE COBALT FOR 2 ADAMANT", tier: 6, upgrades: Some(COBALT_WALL), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Defense, tile: ADAMANT_DOOR, cost: &[(Res::Adamant, 2), (Res::Cobalt, 2), (Res::Wood, 2)],
+        desc: "170 HITS. UPGRADE COBALT FOR 2 ADAMANT", tier: 6, upgrades: Some(COBALT_DOOR), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: ADAMANT_CATAPULT,
+        cost: &[(Res::Adamant, 20), (Res::Cobalt, 20), (Res::Stone, 5), (Res::Wood, 3)],
+        desc: "HITS 8 IN A WIDE BLAST. 12 TILES", tier: 6, upgrades: Some(COBALT_CATAPULT), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: ADAMANT_BALLISTA,
+        cost: &[(Res::Adamant, 20), (Res::Cobalt, 20), (Res::Stone, 2), (Res::Wood, 5)],
+        desc: "HITS 13. 14 TILES. FIRES EVERY 0.5S", tier: 6, upgrades: Some(COBALT_BALLISTA), ..BASIC
     },
 ];
 

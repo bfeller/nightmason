@@ -67,6 +67,11 @@ saved in `settings.dat` next to the world and survive starting a new world.
 - **Silver ore**: rocks with blue-white specks, only from 80 tiles out (danger tier 3): about 4%
   of rocks there, rising ~4% per tier to about 16%. It takes an iron pickaxe to mine and drops
   1 silver, plus the pickaxe's bonus.
+- **Deeper ores**, each needing the pickaxe of the metal before it and dropping 1 plus the
+  pickaxe's bonus: **gold** (yellow specks) from 120 tiles out (tier 4), about 3% more of the rocks
+  each tier up to ~12%; **cobalt** (deep blue) from tier 5, ~2% a tier up to ~9%; **adamant**
+  (violet) from tier 6, ~1.5% a tier up to ~6%. The inventory shows stone and wood always and a
+  metal once you hold some, in a second column past four rows.
 - **Toolbench** (10 wood, 5 stone): face it and press B to make tools. A/D picks, B makes,
   Tab/Esc closes. The bench is a grid like the build menu: one column per tool line (A/D), tiers
   going down (W/S). Tools are permanent (you keep them when you die), and there's nothing to switch
@@ -84,6 +89,16 @@ saved in `settings.dat` next to the world and survive starting a new world.
   | Silver pickaxe | 30 silver, 20 iron (needs the iron pickaxe) | 6x faster; +3 from rocks and ore |
   | Silver axe | 30 silver, 20 iron (needs the iron axe) | 6x faster; +3 wood from trees |
   | Silver sword | 30 silver, 20 iron (needs the iron sword) | punches hit zombies for 5 |
+  | Gold pickaxe / axe | 30 gold, 20 silver | 8x faster; +4; the pickaxe mines cobalt |
+  | Gold sword | 30 gold, 20 silver | punches hit zombies for 7 |
+  | Cobalt pickaxe / axe | 30 cobalt, 20 gold | 10x faster; +5; the pickaxe mines adamant |
+  | Cobalt sword | 30 cobalt, 20 gold | punches hit zombies for 9 |
+  | Adamant pickaxe / axe | 30 adamant, 20 cobalt | 12x faster; +6 |
+  | Adamant sword | 30 adamant, 20 cobalt | punches hit zombies for 12 |
+
+  Each tier needs the one below it in that line. The silver pickaxe mines gold. The bench and
+  the build menu show three tiers at a time and scroll to follow the selection (yellow arrows
+  mark more above or below).
 
   Extra drops only come from things that grow in the world, never from breaking your own buildings.
 - **Wood floor** (1 wood): laid on the ground under everything else. Anyone can walk on it, and
@@ -108,6 +123,10 @@ saved in `settings.dat` next to the world and survive starting a new world.
 - **Silver wall** (2 silver, 2 iron, 1 stone, 72 zombie hits) and **silver door** (2 silver,
   2 iron, 2 wood, 48 zombie hits) unlock with any silver tool and sit under the iron ones. They
   upgrade from iron for 2 silver, so a plain wall goes up one tier per B: wall, iron, silver.
+- **Gold, cobalt and adamant walls and doors** carry on the line, each costing 2 of its metal and
+  2 of the one before (plus 1 stone, or 2 wood for a door) and upgrading the tier below for 2 of
+  its metal. Walls take 120 / 180 / 250 zombie hits, doors 80 / 120 / 170. They unlock with any
+  gold, cobalt or adamant tool.
 - **Iron and silver towers**: the catapult and ballista upgrade the same way, and they're
   expensive. Each still costs the same ammo per shot.
 
@@ -119,6 +138,15 @@ saved in `settings.dat` next to the world and survive starting a new world.
   | Ballista | 2 stone, 5 wood | 9 tiles | 1.4 s | 3 | 10 |
   | Iron ballista | +25 iron | 10 tiles | 1.0 s | 4 | 30 |
   | Silver ballista | +20 silver | 11 tiles | 0.8 s | 6 | 60 |
+  | Gold catapult | +20 gold | 10 tiles | 1.0 s | 5, splash 15 px | 100 |
+  | Cobalt catapult | +20 cobalt | 11 tiles | 0.8 s | 6, splash 17 px | 150 |
+  | Adamant catapult | +20 adamant | 12 tiles | 0.7 s | 8, splash 19 px | 220 |
+  | Gold ballista | +20 gold | 12 tiles | 0.7 s | 8 | 100 |
+  | Cobalt ballista | +20 cobalt | 13 tiles | 0.6 s | 10 | 150 |
+  | Adamant ballista | +20 adamant | 14 tiles | 0.5 s | 13 | 220 |
+
+  From gold up, a tower's full price is 20 of its metal and 20 of the one before, plus the
+  wooden tower's stone and wood; the "+" column is the upgrade price from the tier below.
 
   Iron towers unlock with any iron tool, silver ones with any silver tool. Brute health is set by
   the wooden ballista, so one iron ballista nearly stops a brute alone and a silver one stops about two.

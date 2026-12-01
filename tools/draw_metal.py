@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Metal walls (riveted plates) and doors (the Tiny Farm door with its planks turned to banded
-metal), in iron and silver. Writes assets/src/metal.png (32x8: iron wall, iron door, silver
-wall, silver door)."""
+metal), in iron, silver, gold, cobalt and adamant. Writes assets/src/metal.png (80x8: a wall and a
+door per metal)."""
 import os
 from PIL import Image
 
@@ -10,6 +10,9 @@ BASE = (69, 41, 63)
 METALS = [  # (highlight, plate, seam, rivet)
     ((170, 185, 200), (110, 125, 145), (70, 78, 98), (225, 235, 245)),  # iron
     ((236, 243, 252), (178, 200, 230), (96, 116, 168), (255, 255, 255)),  # silver
+    ((255, 228, 130), (226, 172, 58), (140, 92, 30), (255, 250, 215)),  # gold
+    ((120, 160, 250), (58, 88, 196), (28, 38, 108), (196, 214, 255)),  # cobalt
+    ((232, 136, 206), (166, 60, 140), (86, 24, 78), (255, 206, 242)),  # adamant
 ]
 WALL = [  # H highlight, M plate, S seam, R rivet, E base shadow
     "HHHHHHHH",

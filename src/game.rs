@@ -46,7 +46,8 @@ const ZOMBIE_CLAW: u16 = 45;
 const MAX_HP: i32 = 10;
 const PLAYER_SPEED: f32 = 0.9;
 const HALF: f32 = 3.0; // entity collision box half-size (art pixels)
-/// Build menu grid: cells of MENU_CELL px, MENU_COLS x MENU_ROWS visible, scrolling by row.
+/// Build menu grid: cells of MENU_CELL px, MENU_COLS x MENU_ROWS visible, scrolling by row to
+/// keep the selected tier in view (`menu_scroll`).
 const MENU_COLS: usize = 8;
 /// Target marker and label colours for repairs (green) and upgrades (gold).
 const REPAIR_C: u16 = rgb(140, 230, 120);
@@ -1938,14 +1939,21 @@ impl Game {
             x += 9;
         }
 
-        // Inventory, right-aligned along the top: one row per resource.
-        for (i, res) in RESOURCES.iter().enumerate() {
-            let s = self.inv[i].to_string();
-            let sw = s.len() as i32 * 4;
-            let y = i as i32 * 10;
-            cv.darken(W - sw - 13, y, sw + 13, 10);
-            cv.sprite(res.icon, W - sw - 11, y + 1, false, None);
-            cv.text(W - sw - 1, y + 3, &s, white, 1);
+        // Inventory, right-aligned along the top: stone and wood always, metals once you hold
+        // some. Up to INV_ROWS rows a column; more spill into a column to the left.
+        const INV_ROWS: usize = 4;
+        let shown: Vec<usize> = (0..RES_COUNT).filter(|&i| i < 2 || self.inv[i] > 0).collect();
+        let mut right = W;
+        for col in shown.chunks(INV_ROWS) {
+            let texts: Vec<String> = col.iter().map(|&i| self.inv[i].to_string()).collect();
+            let cw = texts.iter().map(|s| s.len() as i32 * 4).max().unwrap_or(0) + 13;
+            for (row, (&i, s)) in col.iter().zip(&texts).enumerate() {
+                let y = row as i32 * 10;
+                cv.darken(right - cw, y, cw, 10);
+                cv.sprite(RESOURCES[i].icon, right - cw + 2, y + 1, false, None);
+                cv.text(right - s.len() as i32 * 4 - 1, y + 3, s, white, 1);
+            }
+            right -= cw;
         }
 
         // Day / night clock.
@@ -2066,14 +2074,15 @@ impl Game {
 
         // This category's lines as columns, each with its higher tiers stacked under it. The base
         // carries the line's number key.
-        let (cols, _, _) = self.menu_items();
+        let (cols, _, sel_row) = self.menu_items();
         let all = lines();
         let x0 = (W - MENU_COLS as i32 * MENU_CELL) / 2;
         let y0 = 12;
+        let scroll = menu_scroll(sel_row);
         for (col, line) in cols.iter().enumerate().take(MENU_COLS) {
-            for (row, &i) in line.iter().enumerate().take(MENU_ROWS) {
+            for (row, &i) in line.iter().enumerate().skip(scroll).take(MENU_ROWS) {
                 let rec = &RECIPES[i];
-                let (cx, cy) = (x0 + col as i32 * MENU_CELL, y0 + row as i32 * MENU_CELL);
+                let (cx, cy) = (x0 + col as i32 * MENU_CELL, y0 + (row - scroll) as i32 * MENU_CELL);
                 draw_cell(cv, cx, cy, i == self.selected, rec.art(), !self.unlocked(rec) || !rec.affordable(&self.inv));
                 if row == 0 {
                     if let Some(k) = all.iter().position(|l| l[0] == i).filter(|&k| k < 9) {
@@ -2082,6 +2091,8 @@ impl Game {
                 }
             }
         }
+
+        draw_scroll_marks(cv, scroll, cols.iter().map(|l| l.len()).max().unwrap_or(0));
 
         let rec = &RECIPES[self.selected];
         if self.unlocked(rec) {
@@ -2115,8 +2126,12 @@ impl Game {
         let make = format!("{} MAKE  TAB CLOSE", self.settings.hint(Action::Build));
         cv.text(W - 1 - make.len() as i32 * 4, 3, &make, dim, 1);
         let x0 = (W - MENU_COLS as i32 * MENU_CELL) / 2;
+        let scroll = menu_scroll(TOOLS[sel].tier as usize - 1);
         for (i, t) in TOOLS.iter().enumerate() {
-            let (col, row) = (t.kind as i32, t.tier as i32 - 1);
+            let (col, row) = (t.kind as i32, t.tier as i32 - 1 - scroll as i32);
+            if !(0..MENU_ROWS as i32).contains(&row) {
+                continue;
+            }
             let (cx, cy) = (x0 + col * MENU_CELL, 12 + row * MENU_CELL);
             let owned = self.owns(t);
             let locked = self.tools[t.kind as usize] + 1 < t.tier;
@@ -2125,9 +2140,30 @@ impl Game {
                 cv.fill(cx + 2, cy + 2, 3, 3, rgb(120, 220, 120));
             }
         }
+        draw_scroll_marks(cv, scroll, TOOLS.iter().map(|t| t.tier as usize).max().unwrap_or(0));
         let t = &TOOLS[sel];
         let desc = if self.note.1 > 0 { self.note.0.as_str() } else { t.desc };
         self.draw_details(cv, t.name, (!self.owns(t)).then_some(t.cost), desc);
+    }
+}
+
+/// First visible row of a MENU_ROWS-tall grid so that row `sel` is in view (as low as it goes).
+fn menu_scroll(sel: usize) -> usize {
+    sel.saturating_sub(MENU_ROWS - 1)
+}
+
+/// Little arrows right of the menu grid when tiers are scrolled off above or below.
+fn draw_scroll_marks(cv: &mut Canvas, scroll: usize, rows: usize) {
+    let x = (W + MENU_COLS as i32 * MENU_CELL) / 2;
+    let c = rgb(255, 220, 90);
+    if scroll > 0 {
+        cv.pixel(x + 1, 13, c);
+        cv.fill(x, 14, 3, 1, c);
+    }
+    if rows > scroll + MENU_ROWS {
+        let y = 12 + MENU_ROWS as i32 * MENU_CELL - 3;
+        cv.fill(x, y, 3, 1, c);
+        cv.pixel(x + 1, y + 1, c);
     }
 }
 
@@ -2340,15 +2376,21 @@ mod tests {
 
     #[test]
     fn tiers_sit_under_their_base_and_fit_the_menu() {
-        use crate::content::{IRON_WALL, SILVER_WALL, WALL};
+        use crate::content::{ADAMANT_WALL, COBALT_WALL, GOLD_WALL, IRON_WALL, SILVER_WALL, WALL};
         let all = lines();
         assert_eq!(all.iter().map(|l| l.len()).sum::<usize>(), RECIPES.len(), "every recipe in one line");
         let wall = all.iter().find(|l| RECIPES[l[0]].tile == WALL).unwrap();
-        assert_eq!(wall.iter().map(|&i| RECIPES[i].tile).collect::<Vec<_>>(), [WALL, IRON_WALL, SILVER_WALL]);
+        assert_eq!(
+            wall.iter().map(|&i| RECIPES[i].tile).collect::<Vec<_>>(),
+            [WALL, IRON_WALL, SILVER_WALL, GOLD_WALL, COBALT_WALL, ADAMANT_WALL]
+        );
+        // Each tier up a line unlocks one tool tier later (scrolling shows the rest).
+        for l in &all {
+            assert!(l.windows(2).all(|w| RECIPES[w[1]].tier > RECIPES[w[0]].tier), "{}", RECIPES[l[0]].name());
+        }
         for (c, _) in CATEGORIES.iter().enumerate() {
             let cols: Vec<_> = all.iter().filter(|l| RECIPES[l[0]].cat as usize == c).collect();
             assert!(cols.len() <= MENU_COLS, "category {c} has more lines than menu columns");
-            assert!(cols.iter().all(|l| l.len() <= MENU_ROWS), "a line has more tiers than menu rows");
             assert!(cols.iter().all(|l| l.iter().all(|&i| RECIPES[i].cat as usize == c)), "a line spans categories");
         }
     }
@@ -2389,17 +2431,25 @@ mod tests {
     #[test]
     fn toolbench_grid_is_one_column_per_line() {
         for (i, t) in TOOLS.iter().enumerate() {
-            assert!((t.kind as usize) < MENU_COLS && (1..=MENU_ROWS as u8).contains(&t.tier), "{} off the grid", t.name);
+            assert!((t.kind as usize) < MENU_COLS && t.tier >= 1, "{} off the grid", t.name);
             assert!(TOOLS.iter().take(i).all(|u| (u.kind, u.tier) != (t.kind, t.tier)), "two tools share a cell");
         }
         let mut g = Game::new(7, None);
         g.pause = None;
         g.bench = Some(0); // stone pickaxe
         let name = |g: &Game| TOOLS[g.bench.unwrap()].name;
-        for (key, want) in [(g.keys.down[0], "IRON PICKAXE"), (g.keys.right[0], "IRON AXE"), (g.keys.down[0], "SILVER AXE"), (g.keys.down[0], "SILVER AXE"), (g.keys.up[0], "IRON AXE")] {
+        let (d, u, r) = (g.keys.down[0], g.keys.up[0], g.keys.right[0]);
+        let steps = [
+            (d, "IRON PICKAXE"), (r, "IRON AXE"), (d, "SILVER AXE"), (d, "GOLD AXE"), (d, "COBALT AXE"),
+            (d, "ADAMANT AXE"), (d, "ADAMANT AXE"), (u, "COBALT AXE"),
+        ];
+        for (key, want) in steps {
             g.update(&Input::tap(key));
             assert_eq!(name(&g), want);
         }
+        // Six tiers in three rows: the grid scrolls so the selected tier stays in view.
+        assert_eq!(menu_scroll(TOOLS[g.bench.unwrap()].tier as usize - 1), 2);
+        assert_eq!(menu_scroll(0), 0);
     }
 
     #[test]
@@ -2633,7 +2683,7 @@ mod tests {
 
     fn with_tools(tools: bool) -> Game {
         let mut g = Game::new(7, None);
-        g.inv = [150, 150, 0, 0];
+        g.inv = [150, 150, 0, 0, 0, 0, 0];
         if tools {
             for (i, t) in TOOLS.iter().enumerate() {
                 if t.tier == 1 {
@@ -2652,8 +2702,8 @@ mod tests {
     fn tools_speed_up_and_add_to_natural_drops() {
         let (stone, wood) = (Res::Stone as usize, Res::Wood as usize);
         let mut g = with_tools(false);
-        assert_eq!(break_it(&mut g, 0, 0), (3, [2, 0, 0, 0]), "rock by hand");
-        assert_eq!(break_it(&mut g, 1, 0), (4, [0, 3, 0, 0]), "tree by hand");
+        assert_eq!(break_it(&mut g, 0, 0), (3, [2, 0, 0, 0, 0, 0, 0]), "rock by hand");
+        assert_eq!(break_it(&mut g, 1, 0), (4, [0, 3, 0, 0, 0, 0, 0]), "tree by hand");
         let mut g = with_tools(true);
         let (p, d) = break_it(&mut g, 0, 0);
         assert_eq!((p, d[stone]), (2, 3), "rock with a pickaxe");
@@ -2669,7 +2719,7 @@ mod tests {
         use crate::content::{IRON_ORE, ROCK, TREE};
         let iron_pick = TOOLS.iter().position(|t| t.name == "IRON PICKAXE").unwrap();
         let mut g = Game::new(7, None);
-        g.inv = [500, 500, 500, 0];
+        g.inv = [500, 500, 500, 0, 0, 0, 0];
         assert!(!g.craft(iron_pick), "needs the stone pickaxe first");
         // Bare hands can't mine ore at all.
         g.world.set(0, 0, IRON_ORE);
@@ -2678,18 +2728,18 @@ mod tests {
         }
         assert_eq!((g.world.get(0, 0), g.inv[Res::Iron as usize]), (IRON_ORE, 500));
         let mut g = with_tools(true);
-        g.inv = [20, 20, 39, 0];
+        g.inv = [20, 20, 39, 0, 0, 0, 0];
         assert!(!g.craft(iron_pick), "39 iron isn't enough");
-        g.inv = [20, 20, 40, 0];
+        g.inv = [20, 20, 40, 0, 0, 0, 0];
         assert!(g.craft(iron_pick));
         assert_eq!(g.inv, [0; RES_COUNT]);
         assert_eq!(g.tools[crate::content::Tool::Pick as usize], 2);
         for (x, t) in [(0, ROCK), (1, IRON_ORE), (2, TREE)] {
             g.world.set(x, 0, t);
         }
-        assert_eq!(break_it(&mut g, 0, 0), (1, [4, 0, 0, 0]), "rock with an iron pickaxe");
-        assert_eq!(break_it(&mut g, 1, 0), (2, [0, 0, 3, 0]), "ore with an iron pickaxe");
-        assert_eq!(break_it(&mut g, 2, 0), (2, [0, 4, 0, 0]), "tree still uses the stone axe");
+        assert_eq!(break_it(&mut g, 0, 0), (1, [4, 0, 0, 0, 0, 0, 0]), "rock with an iron pickaxe");
+        assert_eq!(break_it(&mut g, 1, 0), (2, [0, 0, 3, 0, 0, 0, 0]), "ore with an iron pickaxe");
+        assert_eq!(break_it(&mut g, 2, 0), (2, [0, 4, 0, 0, 0, 0, 0]), "tree still uses the stone axe");
     }
 
     #[test]
@@ -2735,8 +2785,10 @@ mod tests {
 
     #[test]
     fn metal_towers_shoot_and_outclass_the_wooden_ones() {
-        use crate::content::{IRON_BALLISTA, IRON_CATAPULT, SILVER_BALLISTA, SILVER_CATAPULT};
-        for line in [[CATAPULT, IRON_CATAPULT, SILVER_CATAPULT], [BALLISTA, IRON_BALLISTA, SILVER_BALLISTA]] {
+        use crate::content::*;
+        let catapults = [CATAPULT, IRON_CATAPULT, SILVER_CATAPULT, GOLD_CATAPULT, COBALT_CATAPULT, ADAMANT_CATAPULT];
+        let ballistae = [BALLISTA, IRON_BALLISTA, SILVER_BALLISTA, GOLD_BALLISTA, COBALT_BALLISTA, ADAMANT_BALLISTA];
+        for line in [catapults, ballistae] {
             for pair in line.windows(2) {
                 let (a, b) = (tile(pair[0]), tile(pair[1]));
                 let (sa, sb) = (a.turret.as_ref().unwrap(), b.turret.as_ref().unwrap());
@@ -2753,6 +2805,27 @@ mod tests {
                 // Upgrades in place keep the turret going.
                 assert!(RECIPES.iter().any(|r| r.tile == t && r.upgrades.is_some()));
             }
+        }
+    }
+
+    #[test]
+    fn each_metal_is_mined_with_the_pickaxe_before_it() {
+        use crate::content::{ADAMANT_ORE, COBALT_ORE, GOLD_ORE, IRON_ORE, SILVER_ORE};
+        let ores = [(IRON_ORE, Res::Iron), (SILVER_ORE, Res::Silver), (GOLD_ORE, Res::Gold), (COBALT_ORE, Res::Cobalt), (ADAMANT_ORE, Res::Adamant)];
+        for (k, (ore, res)) in ores.into_iter().enumerate() {
+            let need = k as u8 + 1; // stone pickaxe for iron, iron for silver, ...
+            let mut g = Game::new(7, None);
+            (g.x, g.y) = tile_center(0, 0);
+            g.face = DIRS.iter().position(|&d| d == (1, 0)).unwrap();
+            g.world.set(1, 0, ore);
+            g.tools[Tool::Pick as usize] = need - 1;
+            g.damage_tile(1, 0, true);
+            assert_eq!(g.world.get(1, 0), ore, "{} needs a better pickaxe", tile(ore).name);
+            let pick = TOOLS.iter().find(|t| t.kind == Tool::Pick && t.tier == need).unwrap();
+            assert!(g.note.0.ends_with(pick.name), "{}", g.note.0);
+            g.tools[Tool::Pick as usize] = need;
+            let (_, got) = break_it(&mut g, 1, 0);
+            assert_eq!(got[res as usize], 1 + pick.bonus, "{} with a {}", tile(ore).name, pick.name);
         }
     }
 
