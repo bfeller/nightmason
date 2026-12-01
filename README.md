@@ -51,6 +51,12 @@ saved in `settings.dat` next to the world and survive starting a new world.
   and trees, and claw through walls, doors and catapults only when that's shorter than walking
   around. Daylight burns them away. Zombies only exist around you: they rise 12-16 tiles away
   (never near a torch) and are dropped past 40 tiles, and nothing attacks a base you're away from.
+- **Swarms**: every 10th night is a swarm, with 3x the zombies plus 4. The HUD warns you the day
+  before (`SWARM TOMORROW`) and the day of (`SWARM TONIGHT`). From danger tier 2, swarms also
+  bring **brutes**: big, half-speed zombies with enough health that it takes two ballistae shooting
+  at nothing else to kill one before it reaches them. A brute's bite takes 2 hearts and it claws
+  through walls more than twice as fast as a zombie. One brute at tiers 2-3, then one more
+  every 2 tiers (up to 4).
 - **Torch** (1 wood, 1 stone): lights about 3 tiles around it at night, and no zombie rises
   within 8 tiles of one. Zombies that are already out still walk through the light, so
   torches thin out a night rather than stopping one. Punch it to pick it up.
@@ -102,6 +108,20 @@ saved in `settings.dat` next to the world and survive starting a new world.
 - **Silver wall** (2 silver, 2 iron, 1 stone, 72 zombie hits) and **silver door** (2 silver,
   2 iron, 2 wood, 48 zombie hits) unlock with any silver tool and sit under the iron ones. They
   upgrade from iron for 2 silver, so a plain wall goes up one tier per B: wall, iron, silver.
+- **Iron and silver towers**: the catapult and ballista upgrade the same way, and they're
+  expensive. Each still costs the same ammo per shot.
+
+  | Tower | Cost | Range | Shot every | Damage | Zombie hits |
+  |---|---|---|---|---|---|
+  | Catapult | 5 stone, 3 wood | 7 tiles | 1.7 s | 2, splash 9 px | 10 |
+  | Iron catapult | +25 iron | 8 tiles | 1.4 s | 3, splash 11 px | 30 |
+  | Silver catapult | +20 silver | 9 tiles | 1.1 s | 4, splash 13 px | 60 |
+  | Ballista | 2 stone, 5 wood | 9 tiles | 1.4 s | 3 | 10 |
+  | Iron ballista | +25 iron | 10 tiles | 1.0 s | 4 | 30 |
+  | Silver ballista | +20 silver | 11 tiles | 0.8 s | 6 | 60 |
+
+  Iron towers unlock with any iron tool, silver ones with any silver tool. Brute health is set by
+  the wooden ballista, so one iron ballista nearly stops a brute alone and a silver one stops about two.
 - You have 5 hearts and regenerate during the day. If you die you respawn at your bed, or at the
   world spawn if you have none, with your inventory; everything you built stays.
 

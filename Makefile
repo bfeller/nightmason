@@ -24,6 +24,8 @@ sprites:
 	python3 tools/draw_tools.py
 	python3 tools/draw_ore.py
 	python3 tools/draw_metal.py
+	python3 tools/draw_metal_towers.py
+	python3 tools/draw_brute.py
 	python3 tools/pack_sprites.py
 music:
 	python3 tools/pack_music.py

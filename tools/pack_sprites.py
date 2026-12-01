@@ -52,6 +52,16 @@ SPRITES = [
     ("PLAYER", "characters_8x8.png", 0, 0),
     ("ZOMBIE0", "characters_8x8.png", 13, 4),
     ("ZOMBIE1", "characters_8x8.png", 14, 4),
+    ("BRUTE0", "brute.png", 0, 0, 2, 2),  # hand-drawn, tools/draw_brute.py
+    ("BRUTE1", "brute.png", 2, 0, 2, 2),
+    ("IRON_CATAPULT", "metal_towers.png", 0, 0, 1, 2),  # tools/draw_metal_towers.py
+    ("IRON_CATAPULT_FIRED", "metal_towers.png", 1, 0, 1, 2),
+    ("IRON_BALLISTA", "metal_towers.png", 2, 0, 1, 2),
+    ("IRON_BALLISTA_FIRED", "metal_towers.png", 3, 0, 1, 2),
+    ("SILVER_CATAPULT", "metal_towers.png", 4, 0, 1, 2),
+    ("SILVER_CATAPULT_FIRED", "metal_towers.png", 5, 0, 1, 2),
+    ("SILVER_BALLISTA", "metal_towers.png", 6, 0, 1, 2),
+    ("SILVER_BALLISTA_FIRED", "metal_towers.png", 7, 0, 1, 2),
 ]
 
 def rgb565(r, g, b):

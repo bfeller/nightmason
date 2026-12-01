@@ -2,7 +2,7 @@
 //! What exists (tiles, resources, build items) lives in content.rs.
 use crate::audio::{self, Sfx, Song};
 use crate::content::{
-    sfx, affordable, buildable, lines, tile, Look, Recipe, Res, Tile, TileDef, Tool, ToolDef, CATEGORIES, GRASS, RECIPES, RESOURCES, RES_COUNT,
+    sfx, affordable, BALLISTA, buildable, lines, tile, Look, Recipe, Res, Tile, TileDef, Tool, ToolDef, CATEGORIES, GRASS, RECIPES, RESOURCES, RES_COUNT,
     TOOLS, TOOL_KINDS,
 };
 use crate::gfx::{rgb, Canvas, H, W};
@@ -25,6 +25,23 @@ const NIGHT: u64 = 3150; // fully dark
 const DAWN: u64 = 5400; // light returns
 const SPAWN_START: u64 = 2925; // zombies rise halfway through dusk
 const NIGHT_AMBIENT: i32 = 56;
+/// Every SWARM_EVERY-th night is a swarm: SWARM_MULT times the zombies, plus SWARM_EXTRA.
+const SWARM_EVERY: u64 = 10;
+const SWARM_MULT: u64 = 3;
+const SWARM_EXTRA: u64 = 4;
+const SWARM_C: u16 = rgb(230, 70, 60);
+/// Brutes join swarms from danger tier BRUTE_TIER: one, and one more every BRUTE_TIER_STEP tiers
+/// beyond it, up to BRUTE_MAX. They walk at BRUTE_SPEED times a zombie's pace, and their health
+/// is what BRUTE_BALLISTAE ballistae deal to one walking straight at them (`brute_hp`).
+const BRUTE_TIER: u64 = 2;
+const BRUTE_TIER_STEP: u64 = 2;
+const BRUTE_MAX: u64 = 4;
+const BRUTE_SPEED: f32 = 0.5;
+const BRUTE_BALLISTAE: i32 = 2;
+/// Hearts a bite takes, and ticks between claws at a wall (a zombie's are 1 and ZOMBIE_CLAW).
+const BRUTE_BITE: i32 = 2;
+const BRUTE_CLAW: u16 = 20;
+const ZOMBIE_CLAW: u16 = 45;
 
 const MAX_HP: i32 = 10;
 const PLAYER_SPEED: f32 = 0.9;
@@ -59,6 +76,17 @@ struct Zombie {
     stuck: u16,
     wander: (f32, f32, u16),
     left: bool,
+    /// A swarm-night boss: bigger, slower, much tougher (see `brute_hp`).
+    brute: bool,
+}
+
+impl Zombie {
+    fn new(x: f32, y: f32, hp: i32, brute: bool) -> Zombie {
+        Zombie { x, y, hp, flash: 0, cooldown: 0, stuck: 0, wander: (0.0, 0.0, 0), left: false, brute }
+    }
+    fn speed(&self) -> f32 {
+        zombie_speed(self.x, self.y) * if self.brute { BRUTE_SPEED } else { 1.0 }
+    }
 }
 
 /// Runtime state of a turret tile (the spec lives in content.rs).
@@ -246,6 +274,25 @@ fn zombie_speed(x: f32, y: f32) -> f32 {
     0.30 + 0.02 * tier(x, y).min(10) as f32
 }
 
+/// A brute's health at danger tier `t`: the damage BRUTE_BALLISTAE ballistae land on it while
+/// it walks head-on from the edge of their range to touching them (when it starts clawing), if
+/// they shoot at nothing else. So that many ballistae barely kill it in time, and fewer don't.
+fn brute_hp(t: u64) -> i32 {
+    let spec = tile(BALLISTA).turret.as_ref().expect("the ballista is a turret");
+    let speed = (0.30 + 0.02 * t.min(10) as f32) * BRUTE_SPEED;
+    // From range to touching: the brute's box edge meets the ballista's tile edge.
+    let approach_ticks = ((spec.range - 4.0 - HALF) / speed) as i32;
+    // Fires the tick it comes in range, then every reload + 1 ticks (the cooldown counts down to
+    // 0 and fires on the next tick); counts only shots that land in time.
+    let shots = (approach_ticks - spec.flight as i32).max(0) / (spec.reload as i32 + 1) + 1;
+    BRUTE_BALLISTAE * shots * spec.damage
+}
+
+/// How many brutes a swarm brings at danger tier `t`.
+fn brutes_at(t: u64) -> u64 {
+    if t < BRUTE_TIER { 0 } else { (1 + (t - BRUTE_TIER) / BRUTE_TIER_STEP).min(BRUTE_MAX) }
+}
+
 fn tile_center(tx: i32, ty: i32) -> (f32, f32) {
     (tx as f32 * 8.0 + 4.0, ty as f32 * 8.0 + 4.0)
 }
@@ -332,12 +379,12 @@ impl Game {
             g.bed = Some((x, y));
         }
         for z in m.get::<f32>("zombies").chunks_exact(3) {
-            g.zombies.push(Zombie {
-                x: z[0], y: z[1], hp: z[2] as i32, flash: 0, cooldown: 0, stuck: 0, wander: (0.0, 0.0, 0), left: false,
-            });
+            g.zombies.push(Zombie::new(z[0], z[1], z[2] as i32, false));
         }
-        let night = (SPAWN_START..DAWN).contains(&g.phase());
-        g.banner = (format!("{} {}", if night { "NIGHT" } else { "DAY" }, g.day()), 90);
+        for z in m.get::<f32>("brutes").chunks_exact(3) {
+            g.zombies.push(Zombie::new(z[0], z[1], z[2] as i32, true));
+        }
+        g.banner = (g.clock_label(), 90);
         g.maintain();
         g.pause = Some(PauseMenu { title: true, sel: 0, confirm: false, settings: None });
         g
@@ -347,11 +394,14 @@ impl Game {
     pub fn save(&mut self) -> bool {
         let chunks_ok = self.world.flush();
         let inv: Vec<String> = self.inv.iter().map(|n| n.to_string()).collect();
-        let zombies: Vec<String> = self.zombies.iter().map(|z| format!("{:.1} {:.1} {}", z.x, z.y, z.hp)).collect();
+        let list = |brute: bool| -> Vec<String> {
+            self.zombies.iter().filter(|z| z.brute == brute).map(|z| format!("{:.1} {:.1} {}", z.x, z.y, z.hp)).collect()
+        };
+        let (zombies, brutes) = (list(false), list(true));
         let meta = format!(
-            "seed {}\ntick {}\nplayer {:.2} {:.2} {} {}\ninv {}\nselected {}\nstats {} {}\nnight {} {}\nzombies {}\n",
+            "seed {}\ntick {}\nplayer {:.2} {:.2} {} {}\ninv {}\nselected {}\nstats {} {}\nnight {} {}\nzombies {}\nbrutes {}\n",
             self.world.seed, self.tick, self.x, self.y, self.hp, self.face, inv.join(" "), self.selected,
-            self.nights, self.kills, self.spawn_night, self.spawned, zombies.join(" "),
+            self.nights, self.kills, self.spawn_night, self.spawned, zombies.join(" "), brutes.join(" "),
         );
         let tools: Vec<String> = self.tools.iter().map(|t| t.to_string()).collect();
         let meta = format!("{meta}tools {}\n", tools.join(" "));
@@ -432,6 +482,36 @@ impl Game {
     }
     fn phase(&self) -> u64 {
         self.tick % DAY_LEN
+    }
+    /// The night of `day()` is a swarm.
+    fn swarm(&self) -> bool {
+        self.day() % SWARM_EVERY == 0
+    }
+    fn is_night(&self) -> bool {
+        (SPAWN_START..DAWN).contains(&self.phase())
+    }
+    /// The HUD's heads-up during the daylight before a swarm: the day before it, and the day
+    /// whose night it falls on. None at night (the clock already says SWARM) and other days.
+    fn swarm_warning(&self) -> Option<(&'static str, u16)> {
+        if self.is_night() {
+            return None;
+        }
+        // After dawn the cycle's counter hasn't ticked over yet, but the next night is tomorrow's.
+        let next_night = self.day() + (self.phase() >= DAWN) as u64;
+        match next_night % SWARM_EVERY {
+            0 => Some(("SWARM TONIGHT", SWARM_C)),
+            d if d == SWARM_EVERY - 1 => Some(("SWARM TOMORROW", rgb(240, 150, 70))),
+            _ => None,
+        }
+    }
+    /// "DAY n", "NIGHT n" or "SWARM n", as the HUD clock and banners show it.
+    fn clock_label(&self) -> String {
+        let what = match (self.is_night(), self.swarm()) {
+            (false, _) => "DAY",
+            (true, false) => "NIGHT",
+            (true, true) => "SWARM",
+        };
+        format!("{what} {}", self.day())
     }
     fn ambient(&self) -> i32 {
         let p = self.phase() as i32;
@@ -586,9 +666,10 @@ impl Game {
         self.tick += 1;
         let phase = self.phase();
         if phase == 0 {
-            self.banner = (format!("DAY {}", self.day()), 90);
+            let tonight = if self.swarm() { " - SWARM TONIGHT" } else { "" };
+            self.banner = (format!("DAY {}{tonight}", self.day()), if self.swarm() { 150 } else { 90 });
         } else if phase == SPAWN_START {
-            self.banner = (format!("NIGHT {}", self.day()), 90);
+            self.banner = (self.clock_label(), 90);
         } else if phase == DAWN {
             self.nights += 1;
         }
@@ -1148,27 +1229,28 @@ impl Game {
             self.spawned = 0;
         }
         // A tier-n night brings 1 + 2n zombies, trickling in over the first 60% of the night.
-        let total = (1 + 2 * tier(self.x, self.y)).min(60);
+        // Swarm nights bring SWARM_MULT times that, plus SWARM_EXTRA.
+        let mut total = (1 + 2 * tier(self.x, self.y)).min(60);
+        let mut brutes = 0;
+        if self.swarm() {
+            total = total * SWARM_MULT + SWARM_EXTRA;
+            // Brutes take the place of zombies spread evenly through the swarm.
+            brutes = brutes_at(tier(self.x, self.y)).min(total);
+        }
         let window = (DAWN - SPAWN_START) * 6 / 10;
         let due = ((phase - SPAWN_START) * total / window + 1).min(total) as u32;
         while self.spawned < due {
             self.spawned += 1;
+            let n = self.spawned as u64;
+            let brute = (1..=brutes).any(|j| n == (j * total / (brutes + 1)).max(1));
             for _ in 0..12 {
                 let a = self.randf() * std::f32::consts::TAU;
                 let d = (12.0 + self.randf() * 4.0) * 8.0;
                 let (zx, zy) = (self.x + a.cos() * d, self.y + a.sin() * d);
                 if box_free(&self.world, zx, zy, true) && !self.lit(zx, zy) {
-                    let hp = 3 + (tier(zx, zy) / 4) as i32;
-                    self.zombies.push(Zombie {
-                        x: zx,
-                        y: zy,
-                        hp,
-                        flash: 0,
-                        cooldown: 0,
-                        stuck: 0,
-                        wander: (0.0, 0.0, 0),
-                        left: false,
-                    });
+                    let t = tier(zx, zy);
+                    let hp = if brute { brute_hp(t) } else { 3 + (t / 4) as i32 };
+                    self.zombies.push(Zombie::new(zx, zy, hp, brute));
                     break;
                 }
             }
@@ -1257,7 +1339,7 @@ impl Game {
             let r = self.randf();
             let r2 = self.randf();
             let z = &mut self.zombies[i];
-            let speed = zombie_speed(z.x, z.y);
+            let speed = z.speed();
             z.flash = z.flash.saturating_sub(1);
             z.cooldown = z.cooldown.saturating_sub(1);
             if burning && self.tick % 15 == 0 {
@@ -1287,7 +1369,7 @@ impl Game {
                 if blocked && tile(self.world.get(tx, ty)).zombies_break {
                     attacking = true;
                     if z.cooldown == 0 {
-                        z.cooldown = 45;
+                        z.cooldown = if z.brute { BRUTE_CLAW } else { ZOMBIE_CLAW };
                         clawed.push((tx, ty));
                     }
                     break;
@@ -1306,7 +1388,7 @@ impl Game {
             }
             // Bite.
             if ddx.abs() < 6.0 && ddy.abs() < 6.0 && self.hurt == 0 && self.dead.is_none() {
-                self.hp -= 1;
+                self.hp -= if z.brute { BRUTE_BITE } else { 1 };
                 self.hurt = 30;
                 self.sounds.push((sfx::HURT, 1.0));
                 let (mut px, mut py) = (self.x, self.y);
@@ -1374,12 +1456,12 @@ impl Game {
                 .zombies
                 .iter()
                 .filter(|z| z.hp > 0)
-                .map(|z| (z.x, z.y, (z.x - cx).powi(2) + (z.y - cy).powi(2)))
+                .map(|z| (z.x, z.y, (z.x - cx).powi(2) + (z.y - cy).powi(2), z.speed()))
                 .filter(|t| t.2 <= r2)
                 // Flat shots need a clear line to the zombie's tile.
                 .filter(|t| spec.arc || first_blocked(w, (cx, cy), (t.0, t.1), (tx, ty)).is_none())
                 .min_by(|a, b| a.2.total_cmp(&b.2));
-            let Some((zx, zy, _)) = target else { continue };
+            let Some((zx, zy, _, zspeed)) = target else { continue };
             let (res, n) = spec.ammo;
             if self.inv[res as usize] < n {
                 if self.ammo_warn == 0 {
@@ -1392,7 +1474,7 @@ impl Game {
             // Lead the shot: zombies walk toward the player.
             let (dx, dy) = (self.x - zx, self.y - zy);
             let d = (dx * dx + dy * dy).sqrt().max(0.01);
-            let lead = (zombie_speed(zx, zy) * spec.flight as f32).min(d);
+            let lead = (zspeed * spec.flight as f32).min(d);
             let ts = &mut self.turrets[i];
             ts.cooldown = spec.reload;
             ts.fired = 20;
@@ -1495,10 +1577,28 @@ impl Game {
 
     fn draw_zombie(&self, cv: &mut Canvas, i: usize, camx: i32, camy: i32) {
         let z = &self.zombies[i];
+        let step = (self.tick / 10 + i as u64) % 2 == 0;
+        let flash = (z.flash > 0).then_some(rgb(255, 255, 255));
+        if z.brute {
+            // 16x16, feet on the same line as a zombie's: 2x2 blocks, flipped block by block.
+            let (sx, sy) = (z.x.round() as i32 - 8 - camx, z.y.round() as i32 - 12 - camy);
+            cv.darken(sx + 2, sy + 15, 12, 1);
+            let frame = if step { spr::BRUTE0 } else { spr::BRUTE1 };
+            for (b, (bx, by)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+                let col = if z.left { 1 - bx } else { bx };
+                cv.sprite(frame + b, sx + col * 8, sy + by * 8, z.left, flash);
+            }
+            // Health bar once it's been hurt, so you can see it soaking up hits.
+            let max = brute_hp(tier(z.x, z.y)).max(z.hp);
+            if z.hp < max {
+                cv.fill(sx + 2, sy - 3, 12, 2, rgb(40, 20, 20));
+                cv.fill(sx + 2, sy - 3, (12 * z.hp / max).max(1), 2, SWARM_C);
+            }
+            return;
+        }
         let (sx, sy) = (z.x.round() as i32 - 4 - camx, z.y.round() as i32 - 4 - camy);
         cv.darken(sx + 1, sy + 7, 6, 1);
-        let frame = if (self.tick / 10 + i as u64) % 2 == 0 { spr::ZOMBIE0 } else { spr::ZOMBIE1 };
-        let flash = (z.flash > 0).then_some(rgb(255, 255, 255));
+        let frame = if step { spr::ZOMBIE0 } else { spr::ZOMBIE1 };
         cv.sprite(frame, sx, sy, z.left, flash);
     }
 
@@ -1849,16 +1949,25 @@ impl Game {
         }
 
         // Day / night clock.
-        let night = (SPAWN_START..DAWN).contains(&self.phase());
-        let (label, c) = if night {
-            (format!("NIGHT {}", self.day()), rgb(140, 160, 255))
-        } else {
-            (format!("DAY {}", self.day()), rgb(255, 220, 90))
+        let c = match (self.is_night(), self.swarm()) {
+            (false, _) => rgb(255, 220, 90),
+            (true, false) => rgb(140, 160, 255),
+            (true, true) => SWARM_C,
         };
-        cv.text_centered(2, &label, c, 1);
+        cv.text_centered(2, &self.clock_label(), c, 1);
         let danger = tier(self.x, self.y);
         if danger > 1 && self.dead.is_none() {
             cv.text_centered(13, &format!("DANGER {danger}"), rgb(230, 90, 80), 1);
+        }
+        if let Some((text, c)) = self.swarm_warning() {
+            // Blink once dusk starts, so the last minute before it hits is hard to miss.
+            let blink = self.phase() >= DUSK && (self.tick / 15) % 2 == 1;
+            if self.dead.is_none() && !blink {
+                let y = if danger > 1 { 19 } else { 13 };
+                let w = text.len() as i32 * 4 - 1;
+                cv.darken((W - w) / 2 - 2, y - 2, w + 4, 9);
+                cv.text_centered(y, text, c, 1);
+            }
         }
         let bw = 30;
         let bx = (W - bw) / 2;
@@ -2058,7 +2167,7 @@ fn draw_cracks(cv: &mut Canvas, sx: i32, sy: i32, level: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::{BALLISTA, CATAPULT, WALL};
+    use crate::content::{CATAPULT, WALL};
 
     /// Cleared ground with a turret at (0,0), a zombie 5 tiles east, and optionally a wall
     /// between them. Ammo: 10 of everything.
@@ -2077,7 +2186,7 @@ mod tests {
         g.maintain();
         g.turrets[0].cooldown = 0;
         let (x, y) = tile_center(5, 0);
-        g.zombies.push(Zombie { x, y, hp: 3, flash: 0, cooldown: 0, stuck: 0, wander: (0.0, 0.0, 0), left: false });
+        g.zombies.push(Zombie::new(x, y, 3, false));
         g.inv = [10; RES_COUNT];
         g
     }
@@ -2090,7 +2199,17 @@ mod tests {
 
     /// Run a whole night of spawning around the player at the origin; returns zombies risen.
     fn night_spawns(torches: bool) -> usize {
+        night_spawns_on(1, torches)
+    }
+
+    fn night_spawns_on(day: u64, torches: bool) -> usize {
+        night_at(day, torches, 0.0).zombies.len()
+    }
+
+    /// A whole night of spawning on `day`, with the player `dist` pixels east of spawn.
+    fn night_at(day: u64, torches: bool, dist: f32) -> Game {
         let mut g = Game::new(7, None);
+        g.x += dist;
         if torches {
             // Twelve torches on a 14-tile ring cover the whole 12-16 tile spawn band.
             for i in 0..12 {
@@ -2100,10 +2219,10 @@ mod tests {
             g.maintain();
         }
         for t in SPAWN_START..DAWN {
-            g.tick = t;
+            g.tick = (day - 1) * DAY_LEN + t;
             g.spawn_zombies();
         }
-        g.zombies.len()
+        g
     }
 
     #[test]
@@ -2370,6 +2489,132 @@ mod tests {
     }
 
     #[test]
+    fn every_tenth_night_is_a_swarm() {
+        let (calm, swarm) = (night_spawns_on(9, false), night_spawns_on(10, false));
+        assert_eq!(swarm, calm * SWARM_MULT as usize + SWARM_EXTRA as usize);
+        assert_eq!(night_spawns_on(11, false), calm);
+        assert_eq!(night_spawns_on(20, false), swarm);
+        assert_eq!(night_spawns_on(10, true), 0, "torches still hold a swarm off");
+    }
+
+    #[test]
+    fn the_hud_warns_of_a_swarm_the_day_before_and_the_day_of() {
+        let mut g = Game::new(7, None);
+        let at = |g: &mut Game, day: u64, phase: u64| {
+            g.tick = (day - 1) * DAY_LEN + phase;
+            g.swarm_warning().map(|w| w.0)
+        };
+        assert_eq!(at(&mut g, 8, 100), None);
+        assert_eq!(at(&mut g, 8, DAWN + 10), Some("SWARM TOMORROW"), "morning after night 8");
+        assert_eq!(at(&mut g, 9, 100), Some("SWARM TOMORROW"));
+        assert_eq!(at(&mut g, 9, SPAWN_START), None, "not during night 9");
+        assert_eq!(at(&mut g, 9, DAWN + 10), Some("SWARM TONIGHT"), "morning after night 9");
+        assert_eq!(at(&mut g, 10, DUSK), Some("SWARM TONIGHT"));
+        assert_eq!(at(&mut g, 10, SPAWN_START), None, "the clock says SWARM by then");
+        assert_eq!(at(&mut g, 10, DAWN + 10), None, "the swarm is over");
+        assert_eq!(at(&mut g, 20, 100), Some("SWARM TONIGHT"));
+    }
+
+    #[test]
+    fn brutes_only_come_with_swarms_past_the_home_tier() {
+        let brutes = |g: &Game| g.zombies.iter().filter(|z| z.brute).count();
+        let tier_px = |t: f32| (t - 1.0) * crate::world::TIER_TILES * 8.0 + 40.0;
+        assert_eq!(tier(tier_px(1.0), 0.0), 1);
+        assert_eq!(tier(tier_px(2.0), 0.0), 2);
+        assert_eq!(brutes(&night_at(10, false, tier_px(1.0))), 0, "not at home");
+        assert_eq!(brutes(&night_at(9, false, tier_px(2.0))), 0, "not on ordinary nights");
+        let g = night_at(10, false, tier_px(2.0));
+        assert_eq!(brutes(&g), 1);
+        assert!(g.zombies.iter().filter(|z| z.brute).all(|z| z.hp == brute_hp(tier(z.x, z.y))));
+        assert_eq!(brutes(&night_at(10, false, tier_px(4.0))), 2, "more further out");
+    }
+
+    /// A brute walks straight at ballistae on `tiles` along y = `y` from just inside the range
+    /// of the nearest; returns its health when it touches them (or when it dies).
+    fn brute_vs_ballistae(tiles: &[(i32, i32)], y: f32) -> (i32, i32) {
+        let mut g = Game::new(7, None);
+        g.tick = SPAWN_START + 100; // dark: no daylight burning
+        g.inv = [999; RES_COUNT];
+        for tx in -12..=16 {
+            for ty in -4..=5 {
+                g.world.set(tx, ty, GRASS);
+            }
+        }
+        for &(tx, ty) in tiles {
+            g.world.set(tx, ty, BALLISTA);
+        }
+        g.maintain();
+        for t in &mut g.turrets {
+            t.cooldown = 0; // long built and idle, not just placed
+        }
+        (g.x, g.y) = (-80.0, y); // behind them, so the shots lead the right way
+        let range = tile(BALLISTA).turret.as_ref().unwrap().range;
+        let start = tiles.iter().map(|&(tx, ty)| {
+            let (cx, cy) = tile_center(tx, ty);
+            cx + (range * range - (y - cy).powi(2)).sqrt()
+        });
+        let x = start.fold(f32::MIN, f32::max) - 0.01;
+        let hp = brute_hp(tier(x, y));
+        g.zombies.push(Zombie::new(x, y, hp, true));
+        while g.zombies[0].hp > 0 && g.zombies[0].x - HALF > 8.0 {
+            g.zombies[0].x -= g.zombies[0].speed();
+            g.update_turrets();
+            g.update_projectiles();
+        }
+        (hp, g.zombies[0].hp)
+    }
+
+    #[test]
+    fn brutes_take_two_ballistae_to_stop() {
+        let dmg = tile(BALLISTA).turret.as_ref().unwrap().damage;
+        // One ballista lands half its health before it arrives...
+        let (hp, left) = brute_vs_ballistae(&[(0, 0)], 4.0);
+        assert!(hp >= 40, "a brute soaks up plenty ({hp})");
+        assert_eq!(left, hp / 2, "one ballista does half");
+        // ...and two side by side only just kill it: one shot fewer each and it would get through.
+        let (hp, left) = brute_vs_ballistae(&[(0, 0), (0, 1)], 8.0);
+        assert!(left <= 0 && left > -2 * dmg, "two barely stop it ({left} of {hp} left)");
+        for t in 1..=10 {
+            assert!(brute_hp(t) >= 40, "tier {t}: {}", brute_hp(t));
+        }
+    }
+
+    #[test]
+    fn brutes_bite_and_claw_harder() {
+        // A zombie or brute pressed against a wall east of it, with the player on the far side.
+        let run = |brute: bool, ticks: u64| {
+            let mut g = Game::new(7, None);
+            g.tick = SPAWN_START + 100;
+            for tx in -4..=8 {
+                for ty in -4..=4 {
+                    g.world.set(tx, ty, GRASS);
+                }
+            }
+            for ty in -4..=4 {
+                g.world.set(2, ty, WALL);
+            }
+            (g.x, g.y) = tile_center(4, 0);
+            let (zx, zy) = tile_center(1, 0);
+            g.zombies.push(Zombie::new(zx, zy, 99, brute));
+            for _ in 0..ticks {
+                g.update_zombies();
+            }
+            g.world.damage(2, 0)
+        };
+        let (z, b) = (run(false, 200), run(true, 200));
+        assert!(z > 0 && b >= 2 * z, "brute clawed {b}, zombie {z}");
+
+        let bite = |brute: bool| {
+            let mut g = Game::new(7, None);
+            g.tick = SPAWN_START + 100;
+            g.zombies.push(Zombie::new(g.x + 2.0, g.y, 99, brute));
+            g.update_zombies();
+            MAX_HP - g.hp
+        };
+        assert_eq!((bite(false), bite(true)), (1, BRUTE_BITE));
+    }
+
+    #[test]
     fn torches_stop_zombies_rising_nearby() {
         assert!(night_spawns(false) > 0);
         assert_eq!(night_spawns(true), 0);
@@ -2457,7 +2702,7 @@ mod tests {
                 }
             }
             g.tools[Tool::Sword as usize] = sword;
-            g.zombies.push(Zombie { x: 4.0, y: 4.0, hp: 6, flash: 0, cooldown: 0, stuck: 0, wander: (0.0, 0.0, 0), left: false });
+            g.zombies.push(Zombie::new(4.0, 4.0, 6, false));
             (g.x, g.y, g.face) = (g.zombies[0].x - 7.0, g.zombies[0].y, 3); // facing it, close by
             let mut n = 0;
             while g.zombies[0].hp > 0 {
@@ -2486,6 +2731,29 @@ mod tests {
         assert_eq!(g.inv[Res::Wood as usize], 9);
         fly(&mut g);
         assert!(g.zombies[0].hp <= 0, "bolt should hit");
+    }
+
+    #[test]
+    fn metal_towers_shoot_and_outclass_the_wooden_ones() {
+        use crate::content::{IRON_BALLISTA, IRON_CATAPULT, SILVER_BALLISTA, SILVER_CATAPULT};
+        for line in [[CATAPULT, IRON_CATAPULT, SILVER_CATAPULT], [BALLISTA, IRON_BALLISTA, SILVER_BALLISTA]] {
+            for pair in line.windows(2) {
+                let (a, b) = (tile(pair[0]), tile(pair[1]));
+                let (sa, sb) = (a.turret.as_ref().unwrap(), b.turret.as_ref().unwrap());
+                assert!(sb.range > sa.range && sb.reload < sa.reload && sb.damage > sa.damage, "{}", b.name);
+                assert!(sb.splash >= sa.splash && sb.arc == sa.arc && b.hp > a.hp, "{}", b.name);
+            }
+            for &t in &line[1..] {
+                // Each fires and hits, same as the wooden tower in its line.
+                let mut g = range(t, false);
+                g.update_turrets();
+                assert_eq!(g.projectiles.len(), 1, "{} fires", tile(t).name);
+                fly(&mut g);
+                assert!(g.zombies[0].hp < 3, "{} hits", tile(t).name);
+                // Upgrades in place keep the turret going.
+                assert!(RECIPES.iter().any(|r| r.tile == t && r.upgrades.is_some()));
+            }
+        }
     }
 
     #[test]

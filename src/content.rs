@@ -54,6 +54,10 @@ pub const IRON_DOOR: Tile = 13;
 pub const SILVER_ORE: Tile = 14;
 pub const SILVER_WALL: Tile = 15;
 pub const SILVER_DOOR: Tile = 16;
+pub const IRON_CATAPULT: Tile = 17;
+pub const IRON_BALLISTA: Tile = 18;
+pub const SILVER_CATAPULT: Tile = 19;
+pub const SILVER_BALLISTA: Tile = 20;
 
 pub enum Look {
     /// Nothing drawn over the grass.
@@ -220,6 +224,50 @@ pub const TILES: &[TileDef] = &[
         blocks_zombie: true, hp: 48, punches: 6, zombies_break: true,
         drops: &[(Res::Wood, 1), (Res::Iron, 2), (Res::Silver, 2)], debris: rgb(220, 232, 248), ..PLAIN
     },
+    TileDef {
+        name: "IRON CATAPULT", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::IRON_CATAPULT], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 30, punches: 6, zombies_break: true, drops: &[(Res::Stone, 2), (Res::Wood, 1), (Res::Iron, 10)],
+        debris: rgb(170, 185, 200),
+        turret: Some(Turret {
+            arc: true, range: 64.0, reload: 40, ammo: (Res::Stone, 1), damage: 3, splash: 11.0, flight: 24,
+            fired: spr::IRON_CATAPULT_FIRED, fire: sfx::CATAPULT_FIRE, land: sfx::BOULDER_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "IRON BALLISTA", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::IRON_BALLISTA], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 30, punches: 6, zombies_break: true, drops: &[(Res::Stone, 1), (Res::Wood, 2), (Res::Iron, 10)],
+        debris: rgb(170, 185, 200),
+        turret: Some(Turret {
+            arc: false, range: 80.0, reload: 30, ammo: (Res::Wood, 1), damage: 4, splash: 5.0, flight: 9,
+            fired: spr::IRON_BALLISTA_FIRED, fire: sfx::BALLISTA_FIRE, land: sfx::BOLT_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "SILVER CATAPULT", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::SILVER_CATAPULT], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 60, punches: 8, zombies_break: true, drops: &[(Res::Stone, 2), (Res::Wood, 1), (Res::Iron, 10), (Res::Silver, 8)],
+        debris: rgb(220, 232, 248),
+        turret: Some(Turret {
+            arc: true, range: 72.0, reload: 32, ammo: (Res::Stone, 1), damage: 4, splash: 13.0, flight: 24,
+            fired: spr::SILVER_CATAPULT_FIRED, fire: sfx::CATAPULT_FIRE, land: sfx::BOULDER_LAND,
+        }),
+        ..PLAIN
+    },
+    TileDef {
+        name: "SILVER BALLISTA", sound: sfx::METAL_HIT, tool: Some(Tool::Pick), look: Look::Big(&[spr::SILVER_BALLISTA], 1, 2, false),
+        blocks_player: true, blocks_zombie: true,
+        hp: 60, punches: 8, zombies_break: true, drops: &[(Res::Stone, 1), (Res::Wood, 2), (Res::Iron, 10), (Res::Silver, 8)],
+        debris: rgb(220, 232, 248),
+        turret: Some(Turret {
+            arc: false, range: 88.0, reload: 24, ammo: (Res::Wood, 1), damage: 6, splash: 5.0, flight: 9,
+            fired: spr::SILVER_BALLISTA_FIRED, fire: sfx::BALLISTA_FIRE, land: sfx::BOLT_LAND,
+        }),
+        ..PLAIN
+    },
 ];
 
 /// Lines of tools. You own at most one of each (your best), and it's used automatically on
@@ -377,6 +425,25 @@ pub const RECIPES: &[Recipe] = &[
     Recipe {
         cat: Cat::Defense, tile: SILVER_DOOR, cost: &[(Res::Silver, 2), (Res::Iron, 2), (Res::Wood, 2)],
         desc: "2X IRON. UPGRADE IRON DOOR FOR 2 SILVER", tier: 3, upgrades: Some(IRON_DOOR), ..BASIC
+    },
+    // Metal towers: tougher, longer reach, harder hitting, and expensive.
+    Recipe {
+        cat: Cat::Towers, tile: IRON_CATAPULT, cost: &[(Res::Iron, 25), (Res::Stone, 5), (Res::Wood, 3)],
+        desc: "WIDER BLASTS, FASTER. 3X TOUGHER", tier: 2, upgrades: Some(CATAPULT), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: IRON_BALLISTA, cost: &[(Res::Iron, 25), (Res::Stone, 2), (Res::Wood, 5)],
+        desc: "HITS 4, FASTER, LONGER. 3X TOUGHER", tier: 2, upgrades: Some(BALLISTA), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: SILVER_CATAPULT,
+        cost: &[(Res::Silver, 20), (Res::Iron, 25), (Res::Stone, 5), (Res::Wood, 3)],
+        desc: "HITS 4. HUGE BLASTS, FAR. 6X TOUGHER", tier: 3, upgrades: Some(IRON_CATAPULT), ..BASIC
+    },
+    Recipe {
+        cat: Cat::Towers, tile: SILVER_BALLISTA,
+        cost: &[(Res::Silver, 20), (Res::Iron, 25), (Res::Stone, 2), (Res::Wood, 5)],
+        desc: "HITS 6, RAPID, LONGEST REACH. 6X TOUGH", tier: 3, upgrades: Some(IRON_BALLISTA), ..BASIC
     },
 ];
 
