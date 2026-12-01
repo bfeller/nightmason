@@ -1,6 +1,7 @@
 # Nightmason build.
 #   make            host build (runs headless with NM_FB=<file>; see README)
 #   make cross      static aarch64 binary for the Cardputer Zero
+#   make knulli     that binary, plus the Ports launch script, staged in dist/knulli/
 #   make deploy     install into the APPLaunch launcher on the device (DEVICE=cardputer)
 #   make music      regenerate src/music.rs from tools/music_designs.json (the music designer)
 #   make sprites    repack assets/sprites.bin + src/sprites.rs from assets/src (sheets not in git; see README)
@@ -9,12 +10,20 @@ TARGET := aarch64-unknown-linux-musl
 BIN    := target/$(TARGET)/release/nightmason
 APP    := /usr/share/APPLaunch
 
-.PHONY: all cross deploy sprites music clean
+.PHONY: all cross deploy knulli sprites music clean
 all:
 	cargo build --release
 cross:
 	cargo build --release --target $(TARGET)
 	@ls -l $(BIN)
+knulli: cross
+	rm -rf dist/knulli
+	mkdir -p dist/knulli/nightmason dist/knulli/images
+	cp $(BIN) dist/knulli/nightmason/nightmason
+	cp packaging/knulli/Nightmason.sh dist/knulli/Nightmason.sh
+	cp assets/icon_100.png dist/knulli/images/Nightmason.png
+	chmod +x dist/knulli/Nightmason.sh dist/knulli/nightmason/nightmason
+	@echo "copy the contents of dist/knulli into the handheld's roms/ports/"
 sprites:
 	python3 tools/draw_catapult.py
 	python3 tools/draw_bed.py

@@ -29,11 +29,13 @@ pub struct Store {
     open: [Option<((i32, i32), File)>; 2],
 }
 
-/// Default save directory: $NM_SAVE, else ~/.local/share/nightmason. NM_SAVE="" disables saving.
+/// Default save directory: $NM_SAVE, else on Knulli `/userdata/saves/ports/nightmason`, else
+/// ~/.local/share/nightmason. NM_SAVE="" disables saving.
 pub fn default_dir() -> Option<PathBuf> {
     match std::env::var("NM_SAVE") {
         Ok(p) if p.is_empty() => None,
         Ok(p) => Some(p.into()),
+        Err(_) if crate::input::handheld() => Some(PathBuf::from("/userdata/saves/ports/nightmason")),
         Err(_) => {
             let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
             Some(PathBuf::from(home).join(".local/share/nightmason"))

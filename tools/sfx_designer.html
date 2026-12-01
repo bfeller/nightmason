@@ -315,7 +315,7 @@ function rustVoice(v) {
 function rustSound(s) {
   const doc = s.doc ? `    /// ${s.doc}\n` : "";
   const voices = s.voices.filter(v => !v._mute).map(rustVoice).join("\n");
-  return `${doc}    pub const ${s.name}: Sfx = &[\n${voices}\n    ];`;
+  return `${doc}    pub static ${s.name}: Sfx = &[\n${voices}\n    ];`;
 }
 function showRust(title, text) {
   $("#dlgTitle").textContent = title;

@@ -46,7 +46,7 @@ def game_sounds():
     if not m:
         return []
     sounds = []
-    pat = r"((?:[ \t]*///[^\n]*\n)*)[ \t]*pub const (\w+): Sfx = &\[(.*?)\];"
+    pat = r"((?:[ \t]*///[^\n]*\n)*)[ \t]*pub (?:const|static) (\w+): Sfx = &\[(.*?)\];"
     for c in re.finditer(pat, m.group(1), re.S):
         doc = " ".join(l.strip()[3:].strip() for l in c.group(1).strip().splitlines())
         voices = []

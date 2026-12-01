@@ -3,8 +3,10 @@
 A tiny top-down survival-craft game for the M5Stack Cardputer Zero. Punch rocks for stone and trees
 for wood, build cobblestone walls, doors and catapult towers, and survive the nights. Every night, more zombies come.
 
-Written in Rust with no dependencies: one ~385 KB static binary that draws straight to `/dev/fb0` and
+Written in Rust with no dependencies: one ~620 KB static binary that draws straight to `/dev/fb0` and
 reads the keyboard from evdev. It uses about 0.5 MB of RAM and 6-10% CPU at a locked 30 fps.
+`make knulli` packages that same binary for a [Knulli](https://knulli.org/) handheld: the pad
+stands in for the keyboard, and the picture is scaled up to the device's screen.
 
 ## Controls
 
@@ -170,13 +172,48 @@ to `~/.local/share/nightmason/` (override with `NM_SAVE=<dir>`; `NM_SAVE=` disab
 ## Building
 
 ```sh
-make cross     # static aarch64-musl binary (Rust's bundled lld, no extra toolchain)
+make cross     # static aarch64-musl binary for the Cardputer (Rust's bundled lld, no extra toolchain)
 make deploy    # install into the APPLaunch launcher on the device (DEVICE=cardputer)
+make knulli    # that binary plus a Ports launch script, staged in dist/knulli/
 make           # host build for headless testing
 make sprites   # repack the art (needs the source sheets, see Art below)
 ```
 
-Needs `rustup target add aarch64-unknown-linux-musl`.
+Needs `rustup target add aarch64-unknown-linux-musl` for `make cross` and `make knulli`.
+
+## Knulli
+
+Current Knulli devices are aarch64. Copy the contents of `dist/knulli/` into the handheld's
+`roms/ports/` share (so you end up with `Nightmason.sh`, `nightmason/nightmason` and
+`images/Nightmason.png` directly inside `roms/ports/`). Then Start → Game Settings → Update
+Gamelists, and launch Nightmason from Ports. The world is saved to
+`/userdata/saves/ports/nightmason`, which stays put if you replace the port files.
+
+The game draws to `/dev/fb0`. It asks the panel its size and pixel format, integer-scales the
+160×85 picture to the largest size that fits, and centers it. A portrait framebuffer is rotated
+90° so the game stays landscape. Sound goes out through `aplay` (or `pw-cat` if that's all the
+system has). No PortMaster runtime and no extra libraries: the binary is static.
+
+| Button | Action |
+| --- | --- |
+| D-pad, left stick | Move (tap to turn without stepping) |
+| A | Punch, and confirm in menus |
+| B | Build the selected item. Also confirms in menus |
+| Y or Select | Build menu; press again to close |
+| X | Cycle the selected item's tier |
+| L / R | Previous / next build item. In the build menu, previous / next category |
+| Start | Pause. Hold to save and quit |
+
+A is the east face button and B the south one, which is how Knulli labels an Anbernic-style pad.
+If punch and build feel swapped, uncomment `NM_SWAP_AB=1` in `Nightmason.sh`. If the picture
+comes up sideways, set `NM_ROTATE` there to `0`, `90`, `180` or `270`. `NM_SCALE` forces the
+integer pixel size, and `NM_FB` picks a different framebuffer device (`/dev/fb1` on the odd panel
+that isn't `fb0`).
+
+The on-screen hints switch to these buttons while `NM_HANDHELD=1`. Rebinding in Settings is for
+a USB keyboard: the pad is translated into the default keys, and the fixed ones (Enter, Tab, Esc,
+the arrows) can't be taken. Function stays a system hotkey, so Knulli's own shortcuts still work.
+Hold Start quits and saves; a system hotkey that kills the game does too.
 
 ## Layout
 
@@ -197,11 +234,16 @@ Needs `rustup target add aarch64-unknown-linux-musl`.
 - `src/game.rs`: player, punching and building, the day/night cycle, the HUD and the build menu.
   Zombies follow a Dijkstra flow field (49x49 tiles around the player, rebuilt twice a second).
   Turrets fire arcing projectiles.
-- `src/gfx.rs`: a 160x85 canvas (20x10 tiles of 8x8) scaled 2x to the 320x170 panel, plus
-  palette sprites, a 3x5 font, and banded lantern lighting.
-- `src/input.rs`: raw evdev reader.
+- `src/gfx.rs`: a 160x85 canvas (20x10 tiles of 8x8), palette sprites, a 3x5 font, and banded
+  lantern lighting. `present` scales it 2x to the Cardputer's 320x170 panel; `blit` integer-scales
+  it into whatever framebuffer a handheld actually has.
+- `src/fb.rs`: opens `/dev/fb0` (or `NM_FB`), or falls back to that 320x170 dump when the target
+  isn't a framebuffer (host tests).
+- `src/input.rs`: raw evdev reader. On a handheld it also reads the gamepad and turns the buttons
+  into the game's keys.
 - `src/audio.rs`: a small sfxr-style synth (square/saw/triangle/sine/noise voices with pitch
-  slides, envelopes and filters) mixed on its own thread and piped as 24 kHz mono to `pw-cat`.
+  slides, envelopes and filters) mixed on its own thread and piped as 24 kHz mono to `pw-cat`
+  (or `aplay` on a handheld).
   Sounds are parameter lists in `content.rs` (`sfx`), a few dozen bytes each, with no sample
   data. Tiles name the sound they make when hit, and turrets the sounds of firing and landing.
   The mixer also steps through songs (`src/music.rs`, generated by `make music`), starting each
@@ -214,7 +256,8 @@ Needs `rustup target add aarch64-unknown-linux-musl`.
 Environment hooks: `NM_FB` (write frames to a file instead of `/dev/fb0`), `NM_INPUT` (evdev
 source), `NM_SAVE` (save dir), `NM_SEED` (new worlds only), `NM_TICK` (start time, e.g. 3300 = night 1), `NM_INV` (e.g. `20,10,5,2` = stone,wood,iron,silver), `NM_FRAMES` (exit after
 N frames), `NM_AUDIO` (`off`, or a file to write the raw 24 kHz s16 mono output to; drive.py
-defaults it to `off`). `tools/drive.py` feeds scripted key presses through a FIFO and saves screenshots;
+defaults it to `off`). `NM_HANDHELD`, `NM_ROTATE`, `NM_SCALE` and `NM_SWAP_AB` are the handheld
+hooks described under Knulli. `tools/drive.py` feeds scripted key presses through a FIFO and saves screenshots;
 `tools/fbshot.py` turns a framebuffer dump into a PNG. drive.py saves to `<workdir>/save`, so
 running it again with the same workdir continues that world. The game starts on the title
 screen, so scripts usually begin with `tap enter`. `cargo test` checks chunk and floor paging, turret line of sight, torch spawn blocking,

@@ -14,9 +14,19 @@ use crate::world::{hash, tier_at, World};
 
 // Fixed keys (Linux key codes). Everything else is bound in settings.rs (`Game::keys`).
 const NUM1: u16 = 2; // KEY_1..KEY_9 = 2..10
-// Inside the build menu Q/E switch category tabs (so `keys.ok`/`keys.close` leave them out).
-const TAB_PREV: &[u16] = &[K_Q];
-const TAB_NEXT: &[u16] = &[K_E];
+/// Shoulders on a handheld: previous / next build line. KEY_PAGEUP / KEY_PAGEDOWN.
+const LINE_PREV: u16 = 104;
+const LINE_NEXT: u16 = 109;
+/// Face button X: cycle the selected line's tier. KEY_F.
+const TIER_KEY: u16 = 33;
+// Inside the build menu Q/E, and the shoulders, switch category tabs
+// (so `keys.ok`/`keys.close` leave them out).
+const TAB_PREV: &[u16] = &[K_Q, LINE_PREV];
+const TAB_NEXT: &[u16] = &[K_E, LINE_NEXT];
+
+fn pad() -> bool {
+    crate::input::handheld()
+}
 
 // One day is 190 s at 30 ticks/s.
 pub const DAY_LEN: u64 = 5700;
@@ -672,6 +682,18 @@ impl Game {
             self.update_menu(inp);
             return true;
         }
+        // Shoulders step through build lines; X cycles the tier the number keys cycle.
+        if inp.pressed(&[LINE_PREV]) {
+            self.shift_line(-1);
+        }
+        if inp.pressed(&[LINE_NEXT]) {
+            self.shift_line(1);
+        }
+        if inp.pressed(&[TIER_KEY]) {
+            if let Some(line) = lines().into_iter().find(|l| l.contains(&self.selected)) {
+                self.select_line(&line);
+            }
+        }
         if inp.pressed(&self.keys.menu) {
             self.menu = true;
             return true;
@@ -830,8 +852,28 @@ impl Game {
         self.say(format!("{} SELECTED", RECIPES[self.selected].name()), 45);
     }
 
-    /// The build menu pauses the game while it's open. Q/E switch category tabs; arrows move
-    /// around that category's grid.
+    /// Move to the neighbouring build line, keeping the same tier row when that tier is unlocked.
+    fn shift_line(&mut self, dir: i32) {
+        let all = lines();
+        let n = all.len() as i32;
+        if n == 0 {
+            return;
+        }
+        let cur = all.iter().position(|l| l.contains(&self.selected)).unwrap_or(0);
+        let row = all[cur].iter().position(|&i| i == self.selected).unwrap_or(0);
+        let line_i = (cur as i32 + dir).rem_euclid(n) as usize;
+        let line = &all[line_i];
+        let pick = line.iter().copied().take(row + 1).rev().find(|&i| self.unlocked(&RECIPES[i]))
+            .or_else(|| line.iter().copied().find(|&i| self.unlocked(&RECIPES[i])))
+            .unwrap_or(line[0]);
+        self.selected = pick;
+        self.menu = false;
+        self.aim.1 = self.tick;
+        self.say(format!("{} SELECTED", RECIPES[self.selected].name()), 45);
+    }
+
+    /// The build menu pauses the game while it's open. Q/E (L/R on a handheld) switch category
+    /// tabs; arrows move around that category's grid.
     fn update_menu(&mut self, inp: &Input) {
         let tabs = CATEGORIES.len();
         let step = (inp.pressed(TAB_NEXT) as usize) + (inp.pressed(TAB_PREV) as usize) * (tabs - 1);
@@ -1814,7 +1856,9 @@ impl Game {
             cv.text_centered(y, &text, c, 1);
         }
         let hint = if m.confirm && m.sel == 1 {
-            "ENTER AGAIN TO DELETE".to_string()
+            if pad() { "A AGAIN TO DELETE".into() } else { "ENTER AGAIN TO DELETE".into() }
+        } else if pad() {
+            "UP/DOWN PICK  A OK".into()
         } else {
             format!("{}/{} PICK  ENTER OK", self.settings.hint(Action::Up), self.settings.hint(Action::Down))
         };
@@ -1874,6 +1918,16 @@ impl Game {
         }
         let hint = if p.note.1 > 0 {
             p.note.0.clone()
+        } else if pad() {
+            if p.waiting {
+                "PRESS THE NEW KEY  START CANCELS".into()
+            } else if p.sel < 2 {
+                "LEFT/RIGHT CHANGE  START BACK".into()
+            } else if p.sel < 2 + ACTIONS.len() {
+                "KEYBOARD REBINDS  START BACK".into()
+            } else {
+                "A OK  START BACK".into()
+            }
         } else if p.waiting {
             "PRESS THE NEW KEY  ESC CANCELS".into()
         } else if p.sel < 2 {
@@ -2039,16 +2093,21 @@ impl Game {
             cv.text_centered(24, &self.banner.0, white, 2);
         }
         if self.tick < 300 && self.dead.is_none() && !self.menu && self.pause.is_none() {
-            let (punch, build) = (self.settings.hint(Action::Punch), self.settings.hint(Action::Build));
-            cv.text(2, H - 14, &format!("{punch} PUNCH  {build} BUILD"), rgb(230, 230, 230), 1);
-            cv.text(2, H - 7, "TAB BUILD MENU", rgb(230, 230, 230), 1);
+            if pad() {
+                cv.text(2, H - 14, "A PUNCH  B BUILD", rgb(230, 230, 230), 1);
+                cv.text(2, H - 7, "Y MENU  L/R ITEM  X TIER", rgb(230, 230, 230), 1);
+            } else {
+                let (punch, build) = (self.settings.hint(Action::Punch), self.settings.hint(Action::Build));
+                cv.text(2, H - 14, &format!("{punch} PUNCH  {build} BUILD"), rgb(230, 230, 230), 1);
+                cv.text(2, H - 7, "TAB BUILD MENU", rgb(230, 230, 230), 1);
+            }
         } else if self.note.1 > 0 && self.pause.is_none() {
             // Up a line if it would run into the box on the right.
             let y = if 2 + self.note.0.len() as i32 * 4 > box_left - 2 { H - 17 } else { H - 7 };
             cv.text(2, y, &self.note.0, rgb(255, 200, 120), 1);
         }
         if self.esc > 0 {
-            cv.text_centered(H - 22, "HOLD ESC TO QUIT", white, 1);
+            cv.text_centered(H - 22, if pad() { "HOLD START TO QUIT" } else { "HOLD ESC TO QUIT" }, white, 1);
         }
         if self.menu {
             self.draw_menu(cv);
@@ -2063,7 +2122,7 @@ impl Game {
             cv.text_centered(36, &format!("SURVIVED {} NIGHT{}", n, if n == 1 { "" } else { "S" }), rgb(220, 220, 220), 1);
             cv.text_centered(44, &format!("ZOMBIES PUNCHED OUT: {}", self.kills), rgb(220, 220, 220), 1);
             if t > 45 {
-                cv.text_centered(60, "ENTER TO RESPAWN", rgb(255, 230, 120), 1);
+                cv.text_centered(60, if pad() { "A TO RESPAWN" } else { "ENTER TO RESPAWN" }, rgb(255, 230, 120), 1);
             }
         }
     }
@@ -2073,11 +2132,12 @@ impl Game {
         let dim = rgb(150, 150, 170);
         cv.fill(0, 0, W, H, rgb(20, 18, 30));
 
-        // Category tabs, Q and E either side.
+        // Category tabs. Q and E on a keyboard, L and R on a handheld.
         let cat = RECIPES[self.selected].cat;
         let widths: Vec<i32> = CATEGORIES.iter().map(|c| c.len() as i32 * 4 + 5).collect();
+        let (prev, next) = if pad() { ("L", "R") } else { ("Q", "E") };
         let mut x = (W - widths.iter().sum::<i32>() - 2 * (CATEGORIES.len() as i32 - 1)) / 2;
-        cv.text(x - 9, 3, "Q", dim, 1);
+        cv.text(x - 9, 3, prev, dim, 1);
         for (c, (name, w)) in CATEGORIES.iter().zip(&widths).enumerate() {
             let on = c == cat as usize;
             cv.fill(x, 1, *w, 9, if on { rgb(70, 60, 100) } else { rgb(36, 32, 52) });
@@ -2087,7 +2147,7 @@ impl Game {
             cv.text(x + 3, 3, name, if on { rgb(255, 220, 90) } else { dim }, 1);
             x += w + 2;
         }
-        cv.text(x + 4, 3, "E", dim, 1);
+        cv.text(x + 4, 3, next, dim, 1);
 
         // This category's lines as columns, each with its higher tiers stacked under it. The base
         // carries the line's number key.
@@ -2140,7 +2200,11 @@ impl Game {
         let dim = rgb(150, 150, 170);
         cv.fill(0, 0, W, H, rgb(20, 18, 30));
         cv.text(4, 3, "TOOLBENCH", rgb(255, 220, 90), 1);
-        let make = format!("{} MAKE  TAB CLOSE", self.settings.hint(Action::Build));
+        let make = if pad() {
+            "B MAKE  Y CLOSE".to_string()
+        } else {
+            format!("{} MAKE  TAB CLOSE", self.settings.hint(Action::Build))
+        };
         cv.text(W - 1 - make.len() as i32 * 4, 3, &make, dim, 1);
         let x0 = (W - MENU_COLS as i32 * MENU_CELL) / 2;
         let scroll = menu_scroll(TOOLS[sel].tier as usize - 1);
@@ -2443,6 +2507,24 @@ mod tests {
         assert_eq!(sel(&g), WALL);
         press(&mut g, 17); // W
         assert_eq!(sel(&g), WALL, "top of the line");
+    }
+
+    #[test]
+    fn shoulders_change_build_line_and_x_cycles_tier() {
+        use crate::content::{IRON_WALL, WALL};
+        let mut g = Game::new(7, None);
+        g.pause = None;
+        let line_of = |g: &Game| lines().iter().position(|l| l.contains(&g.selected)).unwrap();
+        assert_eq!(line_of(&g), 0);
+        g.update(&Input::tap(109)); // R, next line
+        assert_eq!(line_of(&g), 1);
+        g.update(&Input::tap(104)); // L, previous line
+        assert_eq!(line_of(&g), 0);
+        g.update(&Input::tap(NUM1));
+        assert_eq!(RECIPES[g.selected].tile, WALL);
+        g.tools[Tool::Pick as usize] = 2;
+        g.update(&Input::tap(33)); // X, cycle tier
+        assert_eq!(RECIPES[g.selected].tile, IRON_WALL);
     }
 
     #[test]

@@ -726,82 +726,83 @@ impl Recipe {
 pub const TITLE_MUSIC: &Song = &crate::music::NIGHT_THEME;
 
 /// Sound effects, as synth parameters (see audio.rs `Voice`): times in seconds, pitch in Hz,
-/// slides in octaves per second. A sound is its voices played together.
+/// slides in octaves per second. A sound is its voices played together. Statics, not consts, so
+/// each effect has one address and a second copy in the same tick is the same sound.
 pub mod sfx {
     use super::{Sfx, Voice, Wave::*, VOICE};
 
     /// Axe on wood: a filtered noise crack over a falling low thunk.
-    pub const WOOD_HIT: Sfx = &[
+    pub static WOOD_HIT: Sfx = &[
         Voice { wave: Noise, freq: 6000.0, lp: 1400.0, lp_slide: -3.0, decay: 0.06, vol: 0.6, ..VOICE },
         Voice { wave: Tri, freq: 190.0, slide: -3.0, decay: 0.09, vol: 0.8, ..VOICE },
     ];
     /// Pick on stone: bright hiss with a short high tick.
-    pub const STONE_HIT: Sfx = &[
+    pub static STONE_HIT: Sfx = &[
         Voice { wave: Noise, freq: 12000.0, hp: 1500.0, decay: 0.05, vol: 0.6, ..VOICE },
         Voice { wave: Square, freq: 900.0, duty: 0.3, slide: -2.0, lp: 3000.0, decay: 0.03, vol: 0.4, ..VOICE },
     ];
     /// Pick on metal: a click and a ringing two-tone clink.
-    pub const METAL_HIT: Sfx = &[
+    pub static METAL_HIT: Sfx = &[
         Voice { wave: Noise, freq: 12000.0, hp: 3000.0, decay: 0.03, vol: 0.4, ..VOICE },
         Voice { wave: Square, freq: 1760.0, lp: 5000.0, decay: 0.18, vol: 0.25, ..VOICE },
         Voice { wave: Square, freq: 2640.0, lp: 5000.0, decay: 0.12, vol: 0.15, ..VOICE },
     ];
     /// Something gives way: a longer crumbling rumble.
-    pub const BREAK: Sfx = &[
+    pub static BREAK: Sfx = &[
         Voice { wave: Noise, freq: 8000.0, lp: 3000.0, lp_slide: -4.0, hold: 0.02, decay: 0.22, vol: 0.6, ..VOICE },
         Voice { wave: Tri, freq: 120.0, slide: -2.0, decay: 0.16, vol: 0.6, ..VOICE },
     ];
     /// Resources in hand: two rising notes.
-    pub const PICKUP: Sfx = &[
+    pub static PICKUP: Sfx = &[
         Voice { wave: Square, freq: 988.0, duty: 0.25, jump: (0.06, 1.335), lp: 6000.0, hold: 0.1, decay: 0.08, vol: 0.3, ..VOICE },
     ];
     /// Something goes up (or is repaired): a soft thump and a wooden tock.
-    pub const BUILD: Sfx = &[
+    pub static BUILD: Sfx = &[
         Voice { wave: Tri, freq: 95.0, slide: -1.0, decay: 0.12, vol: 0.8, ..VOICE },
         Voice { wave: Noise, freq: 4000.0, lp: 1500.0, decay: 0.08, vol: 0.4, ..VOICE },
         Voice { wave: Square, freq: 660.0, duty: 0.3, lp: 2500.0, delay: 0.07, decay: 0.05, vol: 0.25, ..VOICE },
     ];
     /// Can't do that: a low falling buzz.
-    pub const DENIED: Sfx = &[
+    pub static DENIED: Sfx = &[
         Voice { wave: Square, freq: 150.0, jump: (0.07, 0.75), lp: 1500.0, hold: 0.12, decay: 0.04, vol: 0.3, ..VOICE },
     ];
     /// A tool is made: a quick rising arpeggio.
-    pub const CRAFT: Sfx = &[
+    pub static CRAFT: Sfx = &[
         Voice { wave: Square, freq: 523.0, duty: 0.25, lp: 5000.0, hold: 0.05, decay: 0.1, vol: 0.25, ..VOICE },
         Voice { wave: Square, freq: 659.0, duty: 0.25, lp: 5000.0, delay: 0.06, hold: 0.05, decay: 0.1, vol: 0.25, ..VOICE },
         Voice { wave: Square, freq: 784.0, duty: 0.25, lp: 5000.0, delay: 0.12, hold: 0.05, decay: 0.1, vol: 0.25, ..VOICE },
         Voice { wave: Square, freq: 1047.0, duty: 0.25, lp: 5000.0, delay: 0.18, hold: 0.08, decay: 0.2, vol: 0.25, ..VOICE },
     ];
     /// Punching a zombie: a wet smack.
-    pub const ZOMBIE_HIT: Sfx = &[
+    pub static ZOMBIE_HIT: Sfx = &[
         Voice { wave: Noise, freq: 3000.0, lp: 2000.0, decay: 0.07, vol: 0.6, ..VOICE },
         Voice { wave: Saw, freq: 220.0, slide: -4.0, lp: 1500.0, decay: 0.1, vol: 0.5, ..VOICE },
     ];
     /// A zombie falls: a sagging, wobbling groan.
-    pub const ZOMBIE_DIE: Sfx = &[
+    pub static ZOMBIE_DIE: Sfx = &[
         Voice { wave: Saw, freq: 160.0, slide: -1.5, vib: (8.0, 0.06), lp: 900.0, attack: 0.02, hold: 0.15, decay: 0.35, vol: 0.6, ..VOICE },
         Voice { wave: Noise, freq: 2000.0, lp: 800.0, decay: 0.3, vol: 0.3, ..VOICE },
     ];
     /// You're bitten.
-    pub const HURT: Sfx = &[
+    pub static HURT: Sfx = &[
         Voice { wave: Square, freq: 440.0, slide: -5.0, lp: 3000.0, decay: 0.15, vol: 0.4, ..VOICE },
         Voice { wave: Noise, freq: 6000.0, hp: 800.0, decay: 0.05, vol: 0.5, ..VOICE },
     ];
     /// Catapult arm: a whoosh over a wooden knock.
-    pub const CATAPULT_FIRE: Sfx = &[
+    pub static CATAPULT_FIRE: Sfx = &[
         Voice { wave: Noise, freq: 3000.0, slide: -1.344, attack: 0.082, decay: 0.2, lp: 2500.0, lp_slide: -3.0, ..VOICE },
         Voice { wave: Tri, freq: 70.0, attack: 0.014, vol: 0.7, ..VOICE },
     ];
-    pub const BOULDER_LAND: Sfx = &[
+    pub static BOULDER_LAND: Sfx = &[
         Voice { wave: Noise, freq: 1083.0, hold: 0.113, decay: 0.3234, lp: 1800.0, lp_slide: -3.0, vol: 0.561, ..VOICE },
         Voice { wave: Tri, freq: 60.0, slide: -1.0, decay: 0.15, vol: 0.8, ..VOICE },
     ];
     /// Ballista string: a twang and the hiss of the bolt.
-    pub const BALLISTA_FIRE: Sfx = &[
+    pub static BALLISTA_FIRE: Sfx = &[
         Voice { freq: 300.0, slide: -1.0, duty: 0.2, vib: (30.0, 0.05), attack: 0.107, decay: 0.12, lp: 2000.0, vol: 0.35, ..VOICE },
         Voice { wave: Noise, freq: 9000.0, attack: 0.071, hp: 2000.0, vol: 0.3, ..VOICE },
     ];
-    pub const BOLT_LAND: Sfx = &[
+    pub static BOLT_LAND: Sfx = &[
         Voice { wave: Noise, freq: 3628.0, decay: 0.05, lp: 2500.0, ..VOICE },
         Voice { wave: Tri, freq: 367.4, slide: -2.0, decay: 0.06, vol: 0.6, ..VOICE },
     ];

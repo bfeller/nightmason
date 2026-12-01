@@ -1,4 +1,5 @@
-//! 160x85 RGB565 canvas, drawn at 2x onto the 320x170 framebuffer.
+//! 160x85 RGB565 canvas. `present` is the Cardputer's fixed 2x image (320x170). `blit` integer-scales
+//! it into any 16- or 32-bit framebuffer, centered, with an optional rotation for portrait panels.
 pub const W: i32 = 160;
 pub const H: i32 = 85;
 pub const FB_W: usize = 320;
@@ -182,5 +183,180 @@ impl Canvas {
                 row[i * 4..i * 4 + 4].copy_from_slice(&[lo, hi, lo, hi]);
             }
         }
+    }
+
+    /// Paint the canvas into `out` through `view`: each source pixel becomes a `scale` square,
+    /// and the picture is rotated clockwise by `view.rot` before it is centered.
+    pub fn blit(&self, view: &View, out: &mut [u8]) {
+        let s = view.scale.max(1);
+        for sy in 0..H as usize {
+            for sx in 0..W as usize {
+                let c = self.px[sy * W as usize + sx];
+                let (ox, oy) = view.origin(sx, sy);
+                for dy in 0..s {
+                    for dx in 0..s {
+                        view.put(out, ox + dx, oy + dy, c);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Where the 160x85 canvas lands on a device framebuffer.
+#[derive(Clone, Copy)]
+pub struct View {
+    pub w: usize,
+    pub h: usize,
+    pub stride: usize,
+    /// First visible pixel in a line, in bytes (hardware panning).
+    pub xoff: usize,
+    pub bpp: usize,
+    pub x0: usize,
+    pub y0: usize,
+    pub scale: usize,
+    /// 0, 90, 180 or 270, clockwise.
+    pub rot: u16,
+    pub dh: usize,
+    red: (u32, u32),
+    green: (u32, u32),
+    blue: (u32, u32),
+}
+
+/// Largest integer scale of the 160x85 canvas that fits `fb_w` by `fb_h` after a clockwise
+/// `rot`, plus its top-left and pixel size. `scale` forces one (still centered). Returns
+/// `(scale, x, y, width, height)`.
+pub fn layout(fb_w: usize, fb_h: usize, rot: u16, scale: Option<usize>) -> (usize, usize, usize, usize, usize) {
+    let rot = match rot {
+        90 | 180 | 270 => rot,
+        _ => 0,
+    };
+    // Rotating 90° swaps which canvas axis has to fit the panel.
+    let (nw, nh) = if rot % 180 == 0 { (W as usize, H as usize) } else { (H as usize, W as usize) };
+    let auto = (fb_w / nw).min(fb_h / nh).max(1);
+    let scale = scale.filter(|s| *s >= 1).unwrap_or(auto);
+    let (dw, dh) = if rot % 180 == 0 {
+        (W as usize * scale, H as usize * scale)
+    } else {
+        (H as usize * scale, W as usize * scale)
+    };
+    let x0 = fb_w.saturating_sub(dw) / 2;
+    let y0 = fb_h.saturating_sub(dh) / 2;
+    (scale, x0, y0, dw, dh)
+}
+
+impl View {
+    /// `red`/`green`/`blue` are `(bit offset, length)` from the framebuffer's pixel format.
+    pub fn new(
+        w: usize, h: usize, stride: usize, xoff: usize, bpp: usize, rot: u16,
+        red: (u32, u32), green: (u32, u32), blue: (u32, u32), scale: Option<usize>,
+    ) -> View {
+        let (scale, x0, y0, _dw, dh) = layout(w, h, rot, scale);
+        let rot = match rot {
+            90 | 180 | 270 => rot,
+            _ => 0,
+        };
+        View { w, h, stride, xoff, bpp, x0, y0, scale, rot, dh, red, green, blue }
+    }
+
+    /// Top-left of the scaled square for source pixel `(sx, sy)`, in framebuffer pixels.
+    fn origin(&self, sx: usize, sy: usize) -> (usize, usize) {
+        let s = self.scale.max(1);
+        let (x, y) = match self.rot {
+            90 => ((H as usize - 1 - sy) * s, sx * s),
+            180 => ((W as usize - 1 - sx) * s, (H as usize - 1 - sy) * s),
+            270 => (sy * s, (W as usize - 1 - sx) * s),
+            _ => (sx * s, sy * s),
+        };
+        (self.x0 + x, self.y0 + y)
+    }
+
+    fn put(&self, out: &mut [u8], x: usize, y: usize, c: u16) {
+        if self.bpp == 0 || self.bpp > 4 || x >= self.w || y >= self.h {
+            return;
+        }
+        let i = y * self.stride + self.xoff + x * self.bpp;
+        if i + self.bpp > out.len() {
+            return;
+        }
+        let p = self.pack(c);
+        out[i..i + self.bpp].copy_from_slice(&p[..self.bpp]);
+    }
+
+    fn pack(&self, c: u16) -> [u8; 4] {
+        let r = ((c as u32) >> 11) & 31;
+        let g = ((c as u32) >> 5) & 63;
+        let b = (c as u32) & 31;
+        let v = chan(r, 5, self.red) | chan(g, 6, self.green) | chan(b, 5, self.blue);
+        v.to_le_bytes()
+    }
+}
+
+/// Place a channel value into a pixel. `src` has `src_bits` significant bits; widening copies
+/// the high bits downward so full-scale stays full-scale (31 in 5 bits becomes 255 in 8).
+fn chan(src: u32, src_bits: u32, (off, len): (u32, u32)) -> u32 {
+    if len == 0 || off >= 32 || src_bits == 0 {
+        return 0;
+    }
+    let mut v = src;
+    let mut bits = src_bits;
+    while bits < len {
+        let add = bits.min(len - bits);
+        v = (v << add) | (src >> (src_bits - add));
+        bits += add;
+    }
+    if bits > len {
+        v >>= bits - len;
+    }
+    let mask = if len >= 32 { u32::MAX } else { (1u32 << len) - 1 };
+    (v & mask) << off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RGB565: ((u32, u32), (u32, u32), (u32, u32)) = ((11, 5), (5, 6), (0, 5));
+
+    #[test]
+    fn layout_picks_the_largest_integer_scale() {
+        assert_eq!(layout(320, 170, 0, None), (2, 0, 0, 320, 170));
+        assert_eq!(layout(640, 480, 0, None), (4, 0, 70, 640, 340));
+        assert_eq!(layout(720, 720, 0, None), (4, 40, 190, 640, 340));
+        assert_eq!(layout(480, 640, 90, None), (4, 70, 0, 340, 640));
+        assert_eq!(layout(640, 480, 0, Some(2)), (2, 160, 155, 320, 170));
+    }
+
+    #[test]
+    fn scale_two_565_matches_the_cardputer_present() {
+        let mut c = Canvas::new();
+        c.pixel(0, 0, rgb(255, 0, 0));
+        c.pixel(159, 84, rgb(0, 0, 255));
+        c.pixel(3, 5, rgb(0, 255, 0));
+        let mut a = vec![0u8; FB_W * FB_H * 2];
+        c.present(&mut a);
+        let view = View::new(FB_W, FB_H, FB_W * 2, 0, 2, 0, RGB565.0, RGB565.1, RGB565.2, None);
+        let mut b = vec![0u8; a.len()];
+        c.blit(&view, &mut b);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn xrgb8888_puts_red_in_the_third_byte_and_rotation_moves_the_pixel() {
+        let mut c = Canvas::new();
+        c.pixel(0, 0, rgb(255, 0, 0));
+        // 32-bit XRGB: red at bit 16. Memory order on little endian is B, G, R, X.
+        let view = View::new(FB_W, FB_H, FB_W * 4, 0, 4, 0, (16, 8), (8, 8), (0, 8), None);
+        let mut buf = vec![0u8; FB_W * FB_H * 4];
+        c.blit(&view, &mut buf);
+        assert_eq!(&buf[0..4], &[0, 0, 255, 0]);
+        // 90° clockwise on a panel the size of the rotated picture: (0, 0) lands at the right edge.
+        let view = View::new(H as usize, W as usize, H as usize * 2, 0, 2, 90, RGB565.0, RGB565.1, RGB565.2, None);
+        let mut turned = vec![0u8; H as usize * W as usize * 2];
+        c.blit(&view, &mut turned);
+        let x = H as usize - 1;
+        let [lo, hi] = rgb(255, 0, 0).to_le_bytes();
+        assert_eq!(&turned[x * 2..x * 2 + 2], &[lo, hi]);
+        assert_eq!(&turned[0..2], &[0, 0]);
     }
 }

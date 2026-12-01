@@ -1,8 +1,9 @@
 //! Nightmason: punch rocks, build walls, survive the nights.
-//! Renders straight to /dev/fb0, reads the keyboard from evdev and plays sound through pw-cat;
-//! no dependencies.
+//! Renders to the framebuffer, reads evdev (a keyboard on the Cardputer, a gamepad on Knulli)
+//! and plays sound through pw-cat or aplay; no dependencies.
 mod audio;
 mod content;
+mod fb;
 mod game;
 mod gfx;
 mod input;
@@ -12,8 +13,6 @@ mod settings;
 mod sprites;
 mod world;
 
-use std::fs::OpenOptions;
-use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,9 +35,10 @@ fn main() {
         signal(15, on_signal); // SIGTERM
     }
     // NM_FB / NM_INPUT / NM_SAVE / NM_SEED / NM_TICK / NM_INV / NM_FRAMES / NM_AUDIO are test hooks.
+    // NM_HANDHELD / NM_ROTATE / NM_SCALE / NM_SWAP_AB are the Knulli port (see the README).
     let fb_path = std::env::var("NM_FB").unwrap_or_else(|_| "/dev/fb0".into());
-    let fb = match OpenOptions::new().write(true).create(fb_path != "/dev/fb0").open(&fb_path) {
-        Ok(f) => f,
+    let mut display = match fb::Display::open(&fb_path) {
+        Ok(d) => d,
         Err(e) => {
             eprintln!("nightmason: cannot open {fb_path}: {e}");
             std::process::exit(1);
@@ -71,7 +71,6 @@ fn main() {
     let mut song: Option<&'static audio::Song> = None;
     let mut volume = (u8::MAX, u8::MAX);
     let mut canvas = gfx::Canvas::new();
-    let mut out = vec![0u8; gfx::FB_W * gfx::FB_H * 2];
     let frame = Duration::from_micros(1_000_000 / 30);
     let mut next = Instant::now();
     for _ in 0..max_frames {
@@ -96,8 +95,7 @@ fn main() {
             audio.music(song);
         }
         game.render(&mut canvas);
-        canvas.present(&mut out);
-        let _ = fb.write_at(&out, 0);
+        display.present(&canvas);
         next += frame;
         let now = Instant::now();
         if next > now {
@@ -108,7 +106,6 @@ fn main() {
     }
     game.save();
     if max_frames == u64::MAX {
-        out.fill(0);
-        let _ = fb.write_at(&out, 0);
+        display.clear();
     }
 }

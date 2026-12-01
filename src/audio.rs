@@ -1,10 +1,11 @@
 //! Sound: a tiny sfxr-style synth. Each sound effect is a few `Voice`s of parameters (content.rs
 //! `SOUNDS`), rendered live, so sounds cost a few dozen bytes each and no sample data.
 //!
-//! Output is 16-bit mono PCM piped into one long-lived `pw-cat` (PipeWire owns the codec on the
-//! Cardputer Zero). A mixer thread renders blocks paced by the wall clock, a little ahead of
-//! real time, so latency stays near LEAD + pw-cat's latency. No PipeWire, no sound; the game
-//! never waits on audio. NM_AUDIO=off disables it; NM_AUDIO=<file> writes the raw PCM there.
+//! Output is 16-bit mono PCM piped to a player: `pw-cat` on the Cardputer (PipeWire owns the
+//! codec), `aplay` on a Knulli handheld. A mixer thread renders blocks paced by the wall clock,
+//! a little ahead of real time, so latency stays near LEAD plus the player's own buffer. If
+//! neither player is there, the game runs silent and never waits on audio. NM_AUDIO=off disables
+//! it; NM_AUDIO=<file> writes the raw PCM there.
 //!
 //! Music uses the same voices: a `Song` (generated into music.rs by tools/pack_music.py) is
 //! stepped through inside the mixer, sample-accurately, and each note starts its instrument's
@@ -300,28 +301,56 @@ extern "C" {
 }
 const F_SETPIPE_SZ: i32 = 1031;
 
+/// `pw-cat` first on the Cardputer, `aplay` first on a handheld. Whichever exists gets the PCM.
+fn playback() -> Option<Box<dyn Write + Send>> {
+    let rate = RATE.to_string();
+    let pw = [
+        "--playback", "--raw", "--format", "s16", "--channels", "1", "--rate", rate.as_str(),
+        "--latency", "20ms", "-",
+    ];
+    let alsa = ["-q", "-t", "raw", "-f", "S16_LE", "-c", "1", "-r", rate.as_str(), "-"];
+    let handheld = crate::input::handheld();
+    let attempts: &[(&str, &[&str])] = if handheld {
+        &[("aplay", &alsa), ("pw-cat", &pw)]
+    } else {
+        &[("pw-cat", &pw), ("aplay", &alsa)]
+    };
+    for (cmd, args) in attempts {
+        let Ok(mut child) = std::process::Command::new(cmd)
+            .args(*args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        else {
+            continue;
+        };
+        let Some(stdin) = child.stdin.take() else { continue };
+        // A small pipe caps how far audio can queue up if the player's clock runs slow.
+        unsafe {
+            use std::os::fd::AsRawFd;
+            fcntl(stdin.as_raw_fd(), F_SETPIPE_SZ, 4096);
+        }
+        if handheld {
+            eprintln!("nightmason: audio via {cmd}");
+        }
+        return Some(Box::new(stdin));
+    }
+    if handheld {
+        eprintln!("nightmason: no aplay or pw-cat; sound is off");
+    }
+    None
+}
+
 impl Audio {
     pub fn open() -> Audio {
         let target = std::env::var("NM_AUDIO").unwrap_or_default();
         let out: Box<dyn Write + Send> = match target.as_str() {
             "off" | "0" => return Audio { tx: None },
-            "" => {
-                let child = std::process::Command::new("pw-cat")
-                    .args(["--playback", "--raw", "--format", "s16", "--channels", "1"])
-                    .args(["--rate", &RATE.to_string(), "--latency", "20ms", "-"])
-                    .stdin(std::process::Stdio::piped())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn();
-                let Ok(mut child) = child else { return Audio { tx: None } };
-                let stdin = child.stdin.take().expect("piped stdin");
-                // A small pipe caps how far audio can queue up if pw-cat's clock runs slow.
-                unsafe {
-                    use std::os::fd::AsRawFd;
-                    fcntl(stdin.as_raw_fd(), F_SETPIPE_SZ, 4096);
-                }
-                Box::new(stdin)
-            }
+            "" => match playback() {
+                Some(out) => out,
+                None => return Audio { tx: None },
+            },
             path => match std::fs::File::create(path) {
                 Ok(f) => Box::new(f),
                 Err(e) => {
